@@ -2857,10 +2857,11 @@ HTML = r"""<!doctype html>
              R-094: Rel. Type 오른쪽 Plan 버튼 = 시험 조건 입력 (이 창의 입력값을 조건 키로 쓴다). -->
         <div class="sv-grid">
           <div class="field"><label>Product</label><input id="svDevice" type="text" list="deviceOptions" placeholder="SM3502Q"></div>
-          <div class="field"><label>Ver.</label><input id="svVer" type="text" placeholder="MVT1-3"></div>
+          <!-- R-104: 있는 값은 목록에서 고르고, 새 값은 그냥 타이핑한다 (시험 등록은 없는 Lot 을 만드는 일이다). -->
+          <div class="field"><label>Ver.</label><input id="svVer" type="text" list="svVerOptions" placeholder="MVT1-3"><datalist id="svVerOptions"></datalist></div>
           <div class="field"><label>Rel. Type</label><select id="svType"></select></div>
-          <div class="field"><label>Lot No.</label><input id="svLot" type="text" placeholder="1111"></div>
-          <div class="field wide"><label>Purpose</label><input id="svPurpose" type="text" placeholder="111"></div>
+          <div class="field"><label>Lot No.</label><input id="svLot" type="text" list="svLotOptions" placeholder="1111"><datalist id="svLotOptions"></datalist></div>
+          <div class="field wide"><label>Purpose</label><input id="svPurpose" type="text" list="svPurposeOptions" placeholder="111"><datalist id="svPurposeOptions"></datalist></div>
         </div>
         <div id="svPaneReg">
           <div class="sv-regrow">
@@ -5296,6 +5297,44 @@ let savePlanSeq = 0;
 
 function svEl(id) { return document.getElementById(id); }
 
+/* ---- R-104: 저장 창의 Ver. · Lot No. · Purpose 목록 ---------------------------------
+   분석 설정과 같은 /lookup 을 쓰되 lookupState 가 아니라 이 창의 입력값으로 묻는다.
+   목록은 datalist 라 **있는 값은 고르고 새 값은 타이핑**할 수 있다 — 시험 등록은
+   아직 없는 Lot 을 만드는 일이라 드롭다운으로 잠그면 안 된다. */
+let savePickSeq = 0;
+
+async function saveLookup(field, params) {
+  const query = new URLSearchParams({ field, ...params });
+  const res = await fetch("/lookup?" + query.toString());
+  const data = await res.json();
+  if (!res.ok || data.error) throw new Error(data.error || "목록을 읽지 못했습니다.");
+  return data.options || [];
+}
+
+async function refreshSavePicks() {
+  const seq = ++savePickSeq;
+  const sel = saveSelectionFromForm();
+  const fill = (listId, options) => { if (seq === savePickSeq) setDatalistOptions(listId, options); };
+  if (!sel.device) { fill("svVerOptions", []); fill("svLotOptions", []); fill("svPurposeOptions", []); return; }
+  try {
+    fill("svVerOptions", await saveLookup("ver", { device: sel.device, type: sel.type }));
+    if (!sel.ver) { fill("svLotOptions", []); fill("svPurposeOptions", []); return; }
+    fill("svLotOptions", await saveLookup("lot", { device: sel.device, type: sel.type, ver: sel.ver }));
+    if (!sel.lot) { fill("svPurposeOptions", []); return; }
+    const purposes = await saveLookup("purpose",
+      { device: sel.device, type: sel.type, ver: sel.ver, lot: sel.lot });
+    fill("svPurposeOptions", purposes);
+    /* 그 조건에 맞는 Purpose 가 하나뿐이면 채워 준다 — 기존 폴더에 데이터를 더 넣는 경우가 흔하다. */
+    if (seq === savePickSeq && purposes.length === 1 && !svEl("svPurpose").value.trim()) {
+      svEl("svPurpose").value = purposes[0];
+      requestSavePlan();
+      refreshPlanNote();
+    }
+  } catch (_err) {
+    /* 목록을 못 읽어도 입력은 막지 않는다 — 새 조건을 만드는 길이 살아 있어야 한다. */
+  }
+}
+
 /* ---- R-097: 시험 등록 / 데이터 저장 두 탭 ------------------------------------
    조건 다섯 칸은 두 탭이 같이 쓰므로 탭 위에 공통으로 둔다 (Eden 님 확정).
    등록 탭은 파일 없이 폴더만 만들므로 /save-plan 에 folder_only 를 실어 보낸다. */
@@ -5361,6 +5400,7 @@ function openSaveDataModal(mode = "save") {
   svEl("saveDataModal").hidden = false;
   svEl("svDevice").focus();
   setSaveTab(mode);                     /* R-097: 누른 버튼이 모드를 정한다 */
+  refreshSavePicks();                   /* R-104 */
 }
 
 function closeSaveDataModal() {
@@ -6073,7 +6113,13 @@ function bindSaveData() {
   ["svDevice", "svVer", "svLot", "svPurpose"].forEach(id => {
     svEl(id).addEventListener("input", () => { requestSavePlan(); refreshPlanNote(); });
   });
-  svEl("svType").addEventListener("change", () => { requestSavePlan(); refreshPlanNote(); });
+  /* R-104: 앞 칸이 정해질 때마다 다음 칸 목록을 다시 읽는다. */
+  ["svDevice", "svVer", "svLot"].forEach(id => {
+    svEl(id).addEventListener("change", refreshSavePicks);
+  });
+  svEl("svType").addEventListener("change", () => {
+    requestSavePlan(); refreshPlanNote(); refreshSavePicks();
+  });
   svEl("svOverwrite").addEventListener("change", requestSavePlan);
   svEl("svPickBtn").addEventListener("click", pickSaveFiles);
   svEl("svAllPreBtn").addEventListener("click", () => {
