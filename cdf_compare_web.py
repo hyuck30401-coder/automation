@@ -5384,7 +5384,7 @@ function renderSaveFiles() {
   if (!saveFiles.length) {
     const empty = document.createElement("div");
     empty.className = "sv-empty";
-    empty.textContent = "저장할 데이터 파일을 선택하세요. 저장하면 원본은 옮겨집니다.";
+    empty.textContent = "저장할 데이터 파일을 선택하세요. 원본은 그대로 두고 복사합니다.";
     box.appendChild(empty);
     return;
   }
@@ -5622,11 +5622,9 @@ async function commitRegisterTest() {
 
 async function commitSaveData() {
   const btn = svEl("svSaveBtn");
-  /* R-100: 잘라내기라 원본이 사라진다. 되돌릴 수 없으므로 한 번 확인받는다 (Eden 님 확정). */
-  const moving = (savePlan?.counts?.to_copy ?? saveFiles.length);
-  if (!window.confirm(moving + "개 파일을 옮깁니다.\n원본은 남지 않습니다. 계속할까요?")) return;
+  /* R-100: 복사라 원본이 그대로 남는다 (Eden 님 확정). 되돌릴 일이 없으므로 묻지 않는다. */
   btn.disabled = true;
-  svEl("svMsg").textContent = "옮기는 중...";
+  svEl("svMsg").textContent = "저장 중...";
   try {
     const res = await fetch("/save-data-files", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -5640,7 +5638,7 @@ async function commitSaveData() {
     if (!res.ok || data.error) throw new Error(data.error || "저장에 실패했습니다.");
     closeSaveDataModal();
     const skipped = (data.skipped || []).length;
-    setStatus("저장 완료 — " + data.copied.length + "건 이동" + (skipped ? " (건너뜀 " + skipped + "건)" : ""));
+    setStatus("저장 완료 — " + data.copied.length + "건 복사" + (skipped ? " (건너뜀 " + skipped + "건)" : ""));
     await applySavedSelection(data.selection);
   } catch (err) {
     svEl("svMsg").textContent = err.message;
@@ -14032,10 +14030,8 @@ def save_data_files(payload):
         if info["conflict"] and not plan["overwrite"]:
             skipped.append(info["name"])
             continue
-        # R-100: 잘라내기다 (Eden 님 확정) — 원본은 남지 않는다.
-        if os.path.isfile(destination):
-            os.remove(destination)
-        shutil.move(info["path"], destination)
+        # R-100: 복사다 (Eden 님 확정) — 원본은 그대로 남는다.
+        shutil.copy2(info["path"], destination)
         copied.append({"name": info["name"], "kind": info["kind"], "path": destination,
                        "source_name": info.get("source_name") or info["name"]})
     return {"selection": plan["selection"], "folder": plan["folder"], "base": plan["base"],
