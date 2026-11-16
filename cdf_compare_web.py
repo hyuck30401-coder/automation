@@ -13803,9 +13803,18 @@ def build_save_plan(payload):
         errors.append("Reliability Type 은 %s 중 하나이거나 비어 있어야 합니다."
                       % " · ".join(RELIABILITY_TYPES))
 
+    # R-101: DATA PATH 자체가 없으면 폴더를 만들 수 없다. 전에는 이 검사가 없어서
+    # 미리보기가 "새 폴더 생성" 이라고 보여주고 버튼도 활성화된 채로 등록을 누르면
+    # 그제서야 날것의 [WinError 3] 가 떴다 — 만들 수 없는 걸 만들 수 있다고 말한 셈이다.
+    # 폴더명 계산은 그대로 해서 미리보기는 살리고, 저장만 막는다.
+    data_root_path = os.path.abspath(DATA_ROOT)
+    data_root_exists = os.path.isdir(data_root_path)
+    if not data_root_exists:
+        errors.append("DATA PATH 가 없습니다: %s — 왼쪽 위 '경로 변경' 으로 바꾸세요." % data_root_path)
+
     device_path = base = folder = None
     device_exists = folder_exists = False
-    if device and not errors:
+    if device and not [e for e in errors if "DATA PATH" not in e]:
         device_path = safe_new_child(os.path.abspath(DATA_ROOT), device)
         device_exists = os.path.isdir(device_path)
         found = find_condition_folder(device_path, ver, rel_type, lot, purpose) if device_exists else None
@@ -13919,7 +13928,8 @@ def build_save_plan(payload):
     return {
         "selection": {"device": device, "type": rel_type, "ver": ver, "lot": lot, "purpose": purpose},
         "folder_only": folder_only,                      # R-097
-        "data_root": os.path.abspath(DATA_ROOT),
+        "data_root": data_root_path,
+        "data_root_exists": data_root_exists,            # R-101
         "device_exists": device_exists,
         "folder": folder,
         "folder_exists": folder_exists,
