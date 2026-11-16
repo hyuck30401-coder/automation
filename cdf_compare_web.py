@@ -2336,6 +2336,7 @@ HTML = r"""<!doctype html>
       background:#fff; color:var(--r-ink); font-family:inherit; font-size:11.5px; padding:0 5px }
     .sv-fset select:focus,.sv-fset input:focus{ outline:none; border-color:var(--r-acc) }
     .sv-fset .k{ color:var(--r-ink3); font-size:11px }
+    .sv-fset input.na{ background:var(--r-soft); color:var(--r-ink3); text-align:center }
     .sv-newname{ grid-column:2 / -1; font-size:11.5px; color:var(--r-ink2); word-break:break-all }
     .sv-newname b{ color:var(--r-ink) }
     .sv-del{ width:24px; height:24px; border:0; border-radius:6px; background:none; color:var(--r-ink4);
@@ -5280,6 +5281,11 @@ function bindParentControls() {
    어긋날 수 없게 하려는 것이다.                                        */
 const RELIABILITY_TYPES = __RELIABILITY_TYPES__;
 const RELIABILITY_ITEMS = __RELIABILITY_ITEMS__;   /* R-100: 저장 창의 항목 드롭다운 */
+const NO_READOUT_ITEMS = __NO_READOUT_ITEMS__;     /* R-102: ESD·LU 는 Read-out 이 없다 */
+function itemHasReadout(item) {
+  const text = String(item || "").toUpperCase().replace(/^ESD_/, "");
+  return !!text && !NO_READOUT_ITEMS.includes(text);
+}
 let saveFiles = [];          // [{path, name, kind}]
 let savePlan = null;
 let savePlanTimer = 0;
@@ -5454,11 +5460,22 @@ function renderSaveFiles() {
         return sel;
       };
       add("FT Temp.", onEdit("ft_temp")(pick(["Room", "Hot", "Cold"], file.ft_temp)));
-      add("항목", onEdit("item")(pick(RELIABILITY_ITEMS, file.item)));
+      const itemSel = pick(RELIABILITY_ITEMS, file.item);
+      itemSel.addEventListener("change", () => {
+        /* R-102: ESD·LU 로 바꾸면 들고 있던 리드아웃을 버린다 — 파일명에 안 들어간다. */
+        if (!itemHasReadout(itemSel.value)) saveFiles[index].readout = "";
+      });
+      add("항목", onEdit("item")(itemSel));
       const readout = document.createElement("input");
       readout.type = "text"; readout.style.width = "90px";
-      readout.placeholder = "500hrs"; readout.value = file.readout || "";
-      add("Read-out", onEdit("readout")(readout));
+      if (file.item && !itemHasReadout(file.item)) {
+        readout.value = "N/A"; readout.readOnly = true; readout.className = "na";
+        readout.title = file.item + " 은(는) 중간 Read-out 이 없어 파일명에 안 들어갑니다";
+        add("Read-out", readout);
+      } else {
+        readout.placeholder = "500hrs"; readout.value = file.readout || "";
+        add("Read-out", onEdit("readout")(readout));
+      }
       row.appendChild(set);
     }
     if (info?.name) {
@@ -12370,7 +12387,14 @@ def payload_with_items(app, payload, mode, cache_status):
 
 
 LOOKUP_FIELDS = ["device", "type", "ver", "purpose", "lot", "item", "readout", "ft_temp"]
-RELIABILITY_ITEMS = ["HTOL", "HAST", "uHAST", "TC", "PTC", "HTSL", "HBM", "CDM", "LU"]
+# R-102: LTOL 과 ELFR 이 빠져 있었다 (Eden 님 지적). 템플릿에는 둘 다 있는데 이 목록에
+# 없어서 그 파일이 Post 로 안 잡히고(guess_file_kind) Reliability Items 에도 안 떴다.
+# 순서는 템플릿 'Condition 입력창' 과 맞춘다 — 항목 탭 정렬도 이 순서를 쓴다.
+RELIABILITY_ITEMS = ["HTOL", "LTOL", "HAST", "uHAST", "TC", "PTC", "HTSL", "ELFR",
+                     "HBM", "CDM", "LU"]
+# R-102: 중간 Read-out 이 없는 항목 (Eden 님 확정). 파일명에 리드아웃 토막을 넣지 않는다 —
+# 실데이터도 "..._ROOM_HBM.csv" 처럼 리드아웃 없이 들어와 있다.
+NO_READOUT_ITEMS = ("HBM", "CDM", "MM", "LU")
 
 # R-079: 조건 폴더명의 신뢰성 시험 구분 토막. 폴더명은 4토막(순번_Ver_Lot_Purpose)과
 # 5토막(순번_Ver_구분_Lot_Purpose)을 모두 허용하는데, 3번째 토막이 이 목록에 있을
@@ -12385,6 +12409,7 @@ RELIABILITY_TYPES = ["ERT", "Qual.", "Qual. (Q100)", "PCN Qual.", "ORT"]
 # 만들어졌으므로, 상수가 생긴 이 자리에서 한 번 더 치환한다.
 HTML = HTML.replace("__RELIABILITY_TYPES__", json.dumps(RELIABILITY_TYPES, ensure_ascii=False))
 HTML = HTML.replace("__RELIABILITY_ITEMS__", json.dumps(RELIABILITY_ITEMS, ensure_ascii=False))
+HTML = HTML.replace("__NO_READOUT_ITEMS__", json.dumps(list(NO_READOUT_ITEMS), ensure_ascii=False))
 
 # R-037: 파일명 표기와 화면 표기가 다른 신뢰성 항목의 별칭 (키·값 모두 대문자 기준).
 # 실데이터에서 UHAST(대소문자만 다름)와 HTS(약어가 다름)가 화면 목록과 어긋나
@@ -12407,6 +12432,14 @@ def canonical_reliability_item(name):
         if canonical.upper() == upper:
             return canonical
     return text
+
+
+def item_has_readout(item):
+    """R-102: 그 항목에 Read-out 토막이 붙는가. ESD 와 LU 는 안 붙는다."""
+    text = canonical_reliability_item(item).upper()
+    if text.startswith("ESD_"):
+        text = text[4:]
+    return text not in NO_READOUT_ITEMS
 
 
 def reliability_item_equal(left, right):
@@ -13861,6 +13894,8 @@ def build_save_plan(payload):
         readout = (entry.get("readout") or "").strip() or (guessed.get("readout") or "")
         if kind != "post":
             ft_temp = item = readout = ""
+        elif item and not item_has_readout(item):
+            readout = ""                       # R-102: ESD·LU 는 리드아웃 토막이 없다
         name = save_file_name(path, kind, ft_temp, item, readout)
         info = {"path": path, "source_name": source_name, "name": name, "kind": kind,
                 "ft_temp": ft_temp, "item": item, "readout": readout,
@@ -13875,17 +13910,23 @@ def build_save_plan(payload):
             info["warnings"].append("확장자가 .csv / .xlsx 가 아니라 분석에서 읽지 않습니다.")
         if kind == "post":
             # R-100: 세 칸은 Post 에서 필수다. 비면 분석 드롭다운에 안 뜬다.
-            for label, value in (("FT Temp.", ft_temp), ("신뢰성 항목", item), ("Read-out", readout)):
+            needed = [("FT Temp.", ft_temp), ("신뢰성 항목", item)]
+            if not item or item_has_readout(item):          # R-102
+                needed.append(("Read-out", readout))
+            for label, value in needed:
                 if not value:
                     errors.append("%s 의 %s 을(를) 고르세요." % (source_name, label))
             for label, value in (("신뢰성 항목", item), ("Read-out", readout)):
                 if value and "_" in value:
                     errors.append("%s 의 %s 에는 언더바(_)를 쓸 수 없습니다 — 파일명 토막이 밀립니다." % (source_name, label))
             # 되읽기 검증 — 만든 이름을 분석기 파서에 다시 넣어 같은 값으로 돌아오는지 본다.
-            if ft_temp and item and readout and not errors:
+            if ft_temp and item and (readout or not item_has_readout(item)) and not errors:
                 back = parse_post_file_name(name)
-                if not back or not reliability_item_equal(back["item"], item) \
-                        or back["readout"].casefold() != readout.casefold():
+                # R-102: 리드아웃이 없는 항목은 파서가 마지막 토막을 항목으로 읽고
+                # readout 을 "Post" 하나로 잡는다 — 그게 정상이므로 항목만 대조한다.
+                readout_ok = (back["readout"].casefold() == readout.casefold()) if readout \
+                    else bool(back and back["readout_missing"])
+                if not back or not reliability_item_equal(back["item"], item) or not readout_ok:
                     info["warnings"].append("만든 이름이 규칙대로 되읽히지 않습니다: %s" % name)
                 elif not (ft_temp_from_code(back["temp_code"]) == ft_temp
                           or ft_temp in file_ft_temps(name)):
@@ -13900,6 +13941,9 @@ def build_save_plan(payload):
             # R-100: 경고는 '저장될 이름' 기준이다 — 원본 이름은 어차피 바뀐다.
             parsed, warns = describe_post_file(name)
             info["parsed"] = parsed
+            # R-102: 리드아웃이 없는 항목에서 "리드아웃 토막이 없다" 는 경고가 아니다.
+            if item and not item_has_readout(item):
+                warns = [w for w in warns if "리드아웃" not in w]
             info["warnings"] += warns
         key = (kind, name.casefold())
         if key in seen:

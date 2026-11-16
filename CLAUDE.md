@@ -218,6 +218,29 @@ ThreadingHTTPServer
   Purpose 는 폴더명의 **마지막** 토막이다.
 - 되읽기 확인: `00_MVT9-9_PCN Qual._7777_T` -> `type = "PCN Qual."` 로 정확히 돌아온다.
 
+### 신뢰성 항목 목록과 Read-out 없는 항목 (R-102)
+
+**`RELIABILITY_ITEMS` 에 `LTOL` 과 `ELFR` 이 빠져 있었다** (Eden 님 지적). 템플릿에는 둘 다
+있는데 이 목록에 없어서, 그 파일이 `guess_file_kind()` 에서 **Post 로 안 잡히고 Pre 로
+들어갔고** `Reliability Items` 드롭다운에도 안 떴다. 저장 창만의 문제가 아니었다.
+
+```
+전  HTOL · HAST · uHAST · TC · PTC · HTSL · HBM · CDM · LU                    (9종)
+후  HTOL · LTOL · HAST · uHAST · TC · PTC · HTSL · ELFR · HBM · CDM · LU      (11종)
+```
+
+순서는 템플릿 `Condition 입력창` 과 맞췄다 — **항목 탭 정렬(`reliability_sort_key`)도
+이 순서를 쓴다.** 골든 회귀 5건 PASS 로 판정 불변 확인.
+
+**`NO_READOUT_ITEMS = ("HBM", "CDM", "MM", "LU")`** — 중간 Read-out 이 없는 항목이다
+(Eden 님 확정). 실데이터도 `..._ROOM_HBM.csv` 처럼 리드아웃 없이 들어와 있다.
+
+- `item_has_readout()` 이 `ESD_` 접두사를 떼고 판단한다 (`ESD_HBM` = `HBM`).
+- 그 항목은 저장 창에서 Read-out 칸이 **`N/A` 로 잠기고**, 값을 넣어도 **파일명에 안 붙는다.**
+- Read-out 을 **요구하지 않는다.** 되읽기 검증은 항목만 대조하고, 파서가 리드아웃을
+  `Post` 하나로 잡는 것을 정상으로 본다(`readout_missing`).
+- "리드아웃 토막이 없어…" 경고도 그 항목에서는 끈다 — 경고가 아니라 정상이다.
+
 ### DATA PATH 가 없을 때 (R-101)
 
 `build_save_plan()` 이 **DATA PATH 자체가 있는지** 본다. 없으면 오류 한 줄을 올려
