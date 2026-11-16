@@ -218,6 +218,27 @@ ThreadingHTTPServer
   Purpose 는 폴더명의 **마지막** 토막이다.
 - 되읽기 확인: `00_MVT9-9_PCN Qual._7777_T` -> `type = "PCN Qual."` 로 정확히 돌아온다.
 
+### Reliability Items 목록을 Plan 기준으로 (R-103)
+
+분석의 `Reliability Items` 드롭다운이 **Plan 에 체크한 항목을 앞에, 계획에 없는데
+데이터가 있는 항목을 뒤에 `(계획 밖)` 으로** 보여준다 (Eden 님 확정).
+
+```
+계획: HTOL · HAST          데이터: HTOL HAST uHAST TC HTSL HBM CDM LU
+->   HTOL · HAST · uHAST (계획 밖) · TC (계획 밖) · HTSL (계획 밖) · ...
+```
+
+- 종전에는 데이터와 무관하게 `RELIABILITY_ITEMS` 전체를 그대로 뿌렸다.
+- **계획이 아예 없으면 지금까지대로 전체 목록**이다. R-087 이전에 쌓인 데이터에는 Plan
+  기록이 없어서, 거르면 예전 Lot 을 아예 못 연다.
+- **계획 밖 항목을 숨기지 않는다.** 시험했는데 체크를 빠뜨린 데이터가 화면에서 조용히
+  사라지면 안 된다 — R-037 이 정확히 그 사고였다. R-089 에서 "선택되지 않은 데이터가
+  있으면 결과창에는 그대로 나오게" 라고 정한 것과도 같은 방향이다.
+- 계획 밖 항목은 `reliability_sort_key` 로 정렬한다 — 항목 탭과 같은 순서.
+- `post_folder_items()` 는 **파일명만** 본다 (`01_Post` 의 `.csv`/`.xlsx`). 싸다.
+- **결과 화면(항목 탭·표·Summary)은 안 건드렸다** (Eden 님: 드롭다운만 먼저).
+- `setSelectOptions()` 에 `labels` 인자가 생겼다 — 값은 그대로 두고 보이는 글자만 바꾼다.
+
 ### 신뢰성 항목 목록과 Read-out 없는 항목 (R-102)
 
 **`RELIABILITY_ITEMS` 에 `LTOL` 과 `ELFR` 이 빠져 있었다** (Eden 님 지적). 템플릿에는 둘 다

@@ -3111,7 +3111,7 @@ function bindNavigation() {
     });
   }
 }
-function setSelectOptions(selectId, options, placeholder = "", disabled = false) {
+function setSelectOptions(selectId, options, placeholder = "", disabled = false, labels = null) {
   const sel = document.getElementById(selectId);
   const previous = sel.value;
   sel.innerHTML = "";
@@ -3123,7 +3123,8 @@ function setSelectOptions(selectId, options, placeholder = "", disabled = false)
   options.forEach(value => {
     const opt = document.createElement("option");
     opt.value = value;
-    opt.textContent = value;
+    /* R-103: 계획 밖 항목은 이름 옆에 그렇게 적는다 — 값은 그대로다. */
+    opt.textContent = (labels && labels[value]) || value;
     sel.appendChild(opt);
   });
   if (options.includes(previous)) sel.value = previous;
@@ -3237,7 +3238,8 @@ async function _refreshLookupInner(field) {
         } else if (field === "ft_temp") {
           setFtTempOptions(data.options || [], (data.options || []).length ? "Select" : "No data");
         } else {
-          setSelectOptions(entry[1], data.options || [], LOOKUP_PLACEHOLDER[field] || "Select");
+          setSelectOptions(entry[1], data.options || [], LOOKUP_PLACEHOLDER[field] || "Select",
+                           false, data.labels || null);          /* R-103 */
         }
       }
     }
@@ -3246,7 +3248,8 @@ async function _refreshLookupInner(field) {
       purposeSelect.value = data.options[0];
       lookupState.purpose = data.options[0];
       const itemData = await loadLookup("item");
-      setSelectOptions("reliabilityItemSelect", itemData.options || [], "전체 (미선택)");
+      setSelectOptions("reliabilityItemSelect", itemData.options || [], "전체 (미선택)",
+                       false, itemData.labels || null);          /* R-103 */
     }
     if (field === "device") setDataRootPath(data.path);
     setStatus("Ready");
@@ -14280,6 +14283,60 @@ def resolve_selection_file_set(selection):
     return pre_files[-1] if pre_files else None, sorted(post_files, key=stage_sort_key), base
 
 
+def post_folder_items(post_path):
+    """R-103: Post 폴더 파일명에서 읽히는 신뢰성 항목. 파일명만 보므로 싸다."""
+    items = []
+    try:
+        names = sorted(os.listdir(post_path))
+    except OSError:
+        return items
+    for name in names:
+        if os.path.splitext(name)[1].lower() not in (".csv", ".xlsx"):
+            continue
+        parsed = parse_post_file_name(name)
+        if not parsed:
+            continue
+        item = canonical_reliability_item(parsed["item"])
+        if item and item not in items:
+            items.append(item)
+    return items
+
+
+def reliability_item_options(data_path, selection):
+    """R-103: Reliability Items 목록을 Plan 기준으로 짠다 (Eden 님 확정).
+
+    체크한 항목이 앞, 계획에 없는데 데이터가 있는 항목이 뒤("계획 밖" 표시)다.
+    **계획이 아예 없으면 지금까지대로 전체 목록**을 돌려준다 — R-087 이전에 쌓인
+    데이터에는 Plan 기록이 없어서, 거르면 예전 Lot 을 아예 못 연다.
+    계획 밖 항목을 숨기지 않는 이유도 같다: 시험했는데 체크를 빠뜨린 데이터가
+    화면에서 조용히 사라지면 안 된다(R-037 과 같은 사고).
+    """
+    try:
+        spec = condition_spec()
+    except Exception:
+        spec = {"items": []}
+    saved = load_condition_settings(selection).get("items") or {}
+    planned = []
+    for entry in spec.get("items") or []:
+        if (saved.get(entry["item"]) or {}).get("selected"):
+            name = canonical_reliability_item(entry.get("analysis_item") or entry["item"])
+            if name and name not in planned:
+                planned.append(name)
+    found = []
+    try:
+        found = post_folder_items(child_dir_containing(data_path, "post"))
+    except (ValueError, OSError):
+        found = []
+    if not planned:
+        return {"path": data_path, "options": list(RELIABILITY_ITEMS), "labels": {},
+                "planned": [], "unplanned": [], "has_plan": False}
+    # 계획 밖 항목도 항목 탭과 같은 순서로 보여준다 — 파일 이름순은 사람이 쓰는 순서가 아니다.
+    extra = sorted((item for item in found if item not in planned), key=reliability_sort_key)
+    return {"path": data_path, "options": planned + extra,
+            "labels": {item: "%s (계획 밖)" % item for item in extra},
+            "planned": planned, "unplanned": extra, "has_plan": True}
+
+
 def lookup_options(query):
     field = query.get("field", ["type"])[0]
     if field not in LOOKUP_FIELDS:
@@ -14315,7 +14372,8 @@ def lookup_options(query):
     matches = device_data_folders(device_path, ver, purpose, lot, rel_type)
     data_path = safe_child(device_path, matches[0]["name"]) if matches else device_path
     if field == "item":
-        return {"path": data_path, "options": RELIABILITY_ITEMS}
+        return reliability_item_options(data_path, {       # R-103
+            "device": device, "type": rel_type, "ver": ver, "lot": lot, "purpose": purpose})
     item = query.get("item", [""])[0].strip()
     if field == "readout":
         try:
