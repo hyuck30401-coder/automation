@@ -2330,6 +2330,14 @@ HTML = r"""<!doctype html>
     .sv-fname{ min-width:0; font-size:12px; color:var(--r-ink); word-break:break-all }
     .sv-fnote{ font-size:11.5px; color:var(--r-ink3); white-space:nowrap }
     .sv-warn{ grid-column:2 / -1; font-size:11.5px; color:#b26b00 }
+    /* R-100: 줄마다 FT Temp.·항목·Read-out 을 받고 저장될 이름을 보여준다 */
+    .sv-fset{ grid-column:2 / -1; display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center }
+    .sv-fset select,.sv-fset input{ height:24px; border:1px solid var(--r-line-in); border-radius:6px;
+      background:#fff; color:var(--r-ink); font-family:inherit; font-size:11.5px; padding:0 5px }
+    .sv-fset select:focus,.sv-fset input:focus{ outline:none; border-color:var(--r-acc) }
+    .sv-fset .k{ color:var(--r-ink3); font-size:11px }
+    .sv-newname{ grid-column:2 / -1; font-size:11.5px; color:var(--r-ink2); word-break:break-all }
+    .sv-newname b{ color:var(--r-ink) }
     .sv-del{ width:24px; height:24px; border:0; border-radius:6px; background:none; color:var(--r-ink4);
       font-size:16px; line-height:1; cursor:pointer }
     .sv-del:hover{ background:var(--r-soft); color:var(--r-ink2) }
@@ -5271,6 +5279,7 @@ function bindParentControls() {
    그리기만 한다 — 미리보기에 보이는 경로와 실제로 파일이 들어가는 경로가
    어긋날 수 없게 하려는 것이다.                                        */
 const RELIABILITY_TYPES = __RELIABILITY_TYPES__;
+const RELIABILITY_ITEMS = __RELIABILITY_ITEMS__;   /* R-100: 저장 창의 항목 드롭다운 */
 let saveFiles = [];          // [{path, name, kind}]
 let savePlan = null;
 let savePlanTimer = 0;
@@ -5366,7 +5375,7 @@ function renderSaveFiles() {
   if (!saveFiles.length) {
     const empty = document.createElement("div");
     empty.className = "sv-empty";
-    empty.textContent = "저장할 데이터 파일을 선택하세요.";
+    empty.textContent = "저장할 데이터 파일을 선택하세요. 저장하면 원본은 옮겨집니다.";
     box.appendChild(empty);
     return;
   }
@@ -5401,11 +5410,7 @@ function renderSaveFiles() {
 
     const note = document.createElement("div");
     note.className = "sv-fnote";
-    if (info?.parsed) {
-      note.textContent = [info.parsed.item, info.parsed.readout, info.parsed.ft_temp || "온도 ?"].join(" / ");
-    } else if (info?.conflict) {
-      note.textContent = "이미 있음";
-    }
+    if (info?.conflict) note.textContent = "이미 있음";
     row.appendChild(note);
 
     const del = document.createElement("button");
@@ -5417,6 +5422,54 @@ function renderSaveFiles() {
     });
     row.appendChild(del);
 
+    /* R-100: Post 는 FT Temp. · 신뢰성 항목 · Read-out 을 줄에서 바로 고른다. */
+    if (file.kind === "post") {
+      const set = document.createElement("div");
+      set.className = "sv-fset";
+      const add = (label, control) => {
+        const tag = document.createElement("span");
+        tag.className = "k"; tag.textContent = label;
+        set.appendChild(tag); set.appendChild(control);
+      };
+      const onEdit = key => control => {
+        control.addEventListener("change", () => {
+          saveFiles[index][key] = control.value.trim();
+          renderSaveFiles(); requestSavePlan();
+        });
+        return control;
+      };
+      const pick = (values, current) => {
+        const sel = document.createElement("select");
+        [""].concat(values).forEach(value => {
+          const opt = document.createElement("option");
+          opt.value = value; opt.textContent = value || "(고르세요)";
+          sel.appendChild(opt);
+        });
+        if (current && !values.includes(current)) {
+          const opt = document.createElement("option");
+          opt.value = current; opt.textContent = current;
+          sel.appendChild(opt);
+        }
+        sel.value = current || "";
+        return sel;
+      };
+      add("FT Temp.", onEdit("ft_temp")(pick(["Room", "Hot", "Cold"], file.ft_temp)));
+      add("항목", onEdit("item")(pick(RELIABILITY_ITEMS, file.item)));
+      const readout = document.createElement("input");
+      readout.type = "text"; readout.style.width = "90px";
+      readout.placeholder = "500hrs"; readout.value = file.readout || "";
+      add("Read-out", onEdit("readout")(readout));
+      row.appendChild(set);
+    }
+    if (info?.name) {
+      const newName = document.createElement("div");
+      newName.className = "sv-newname";
+      newName.appendChild(document.createTextNode("\u2192 "));
+      const b = document.createElement("b");
+      b.textContent = info.name;
+      newName.appendChild(b);
+      row.appendChild(newName);
+    }
     (info?.warnings || []).forEach(text => {
       const warn = document.createElement("div");
       warn.className = "sv-warn";
@@ -5467,7 +5520,9 @@ function requestSavePlan() {
     const seq = ++savePlanSeq;
     const body = {
       selection: saveSelectionFromForm(),
-      files: svActiveTab === "reg" ? [] : saveFiles.map(f => ({ path: f.path, kind: f.kind })),
+      files: svActiveTab === "reg" ? [] : saveFiles.map(f => ({
+        path: f.path, kind: f.kind, ft_temp: f.ft_temp || "", item: f.item || "", readout: f.readout || "",
+      })),                                                    /* R-100 */
       overwrite: svEl("svOverwrite").checked,
       folder_only: svActiveTab === "reg",          /* R-097 */
     };
@@ -5479,6 +5534,12 @@ function requestSavePlan() {
       if (seq !== savePlanSeq) return;
       if (!res.ok || data.error) throw new Error(data.error || "저장 위치를 계산하지 못했습니다.");
       savePlan = data;
+      /* R-100: 서버가 파일명에서 읽어 준 값으로 빈 칸을 채운다 — 사람이 고친 값은 안 건드린다. */
+      (data.files || []).forEach(f => {
+        const row = saveFiles.find(x => x.path === f.path);
+        if (!row) return;
+        ["ft_temp", "item", "readout"].forEach(key => { if (!row[key] && f[key]) row[key] = f[key]; });
+      });
       renderSavePlan(data);
       renderSaveFiles();
       svEl("svSaveBtn").disabled = !data.can_save;
@@ -5501,7 +5562,10 @@ async function pickSaveFiles() {
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || "파일 선택에 실패했습니다.");
     const known = new Set(saveFiles.map(f => f.path));
-    (data.files || []).forEach(f => { if (!known.has(f.path)) saveFiles.push({ ...f }); });
+    /* R-100: 줄마다 받는 세 칸. 서버가 파일명에서 읽은 값으로 채워준다. */
+    (data.files || []).forEach(f => {
+      if (!known.has(f.path)) saveFiles.push({ ft_temp: "", item: "", readout: "", ...f });
+    });
     svEl("svMsg").textContent = "";
     renderSaveFiles();
     requestSavePlan();
@@ -5538,8 +5602,11 @@ async function commitRegisterTest() {
 
 async function commitSaveData() {
   const btn = svEl("svSaveBtn");
+  /* R-100: 잘라내기라 원본이 사라진다. 되돌릴 수 없으므로 한 번 확인받는다 (Eden 님 확정). */
+  const moving = (savePlan?.counts?.to_copy ?? saveFiles.length);
+  if (!window.confirm(moving + "개 파일을 옮깁니다.\n원본은 남지 않습니다. 계속할까요?")) return;
   btn.disabled = true;
-  svEl("svMsg").textContent = "저장 중...";
+  svEl("svMsg").textContent = "옮기는 중...";
   try {
     const res = await fetch("/save-data-files", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -5553,7 +5620,7 @@ async function commitSaveData() {
     if (!res.ok || data.error) throw new Error(data.error || "저장에 실패했습니다.");
     closeSaveDataModal();
     const skipped = (data.skipped || []).length;
-    setStatus("저장 완료 — " + data.copied.length + "건" + (skipped ? " (건너뜀 " + skipped + "건)" : ""));
+    setStatus("저장 완료 — " + data.copied.length + "건 이동" + (skipped ? " (건너뜀 " + skipped + "건)" : ""));
     await applySavedSelection(data.selection);
   } catch (err) {
     svEl("svMsg").textContent = err.message;
@@ -12317,6 +12384,7 @@ RELIABILITY_TYPES = ["ERT", "Qual.", "Qual. (Q100)", "PCN Qual.", "ORT"]
 # 또 적어두면 구분값이 늘어날 때 한쪽만 고쳐 조용히 어긋난다. HTML 은 위에서 이미
 # 만들어졌으므로, 상수가 생긴 이 자리에서 한 번 더 치환한다.
 HTML = HTML.replace("__RELIABILITY_TYPES__", json.dumps(RELIABILITY_TYPES, ensure_ascii=False))
+HTML = HTML.replace("__RELIABILITY_ITEMS__", json.dumps(RELIABILITY_ITEMS, ensure_ascii=False))
 
 # R-037: 파일명 표기와 화면 표기가 다른 신뢰성 항목의 별칭 (키·값 모두 대문자 기준).
 # 실데이터에서 UHAST(대소문자만 다름)와 HTS(약어가 다름)가 화면 목록과 어긋나
@@ -13702,6 +13770,23 @@ def describe_post_file(path):
             "ft_temp": temps[0] if temps else None}, warnings
 
 
+def save_file_name(path, kind, ft_temp, item, readout):
+    """R-100: 저장될 파일 이름. 정보는 **맨 뒤**에 붙인다 (Eden 님 확정).
+
+        Post   <원본이름>_Post_<FT Temp>_<항목>_<Readout><확장자>
+        Pre    <원본이름>_Pre<확장자>
+
+    맨 앞이 아니라 맨 뒤인 이유: 분석기는 파일명 **두 번째 토막**을 온도 코드로 읽고
+    (SM3502Q_ER04_... -> Room) 끝 두 토막을 항목·리드아웃으로 읽는다. 앞에 붙이면
+    두 번째 토막이 밀려 온도 판별이 깨진다. 뒤에 붙이면 기존 규칙이 그대로 산다.
+    """
+    stem, ext = os.path.splitext(os.path.basename(path or ""))
+    parts = [stem, "Post" if kind == "post" else "Pre"]
+    if kind == "post":
+        parts += [t for t in (ft_temp, item, readout) if t]
+    return "_".join(part for part in parts if part) + ext
+
+
 def build_save_plan(payload):
     """입력값을 검증하고 '어디에 무엇이 들어가는지'를 통째로 계산한다.
     errors 가 비어야만 저장할 수 있다 (can_save)."""
@@ -13755,11 +13840,22 @@ def build_save_plan(payload):
     seen = set()
     for entry in payload.get("files") or []:
         path = (entry.get("path") or "").strip()
-        name = os.path.basename(path)
+        source_name = os.path.basename(path)
         kind = (entry.get("kind") or "").strip().lower()
         if kind not in ("pre", "post"):
             kind = guess_file_kind(path)
-        info = {"path": path, "name": name, "kind": kind, "guess": guess_file_kind(path),
+        # R-100: 줄마다 받는 세 칸. 비어 있으면 파일명에서 읽은 값으로 채운다.
+        guessed, _ = describe_post_file(path) if path else (None, [])
+        guessed = guessed or {}
+        ft_temp = (entry.get("ft_temp") or "").strip() or (guessed.get("ft_temp") or "")
+        item = (entry.get("item") or "").strip() or (guessed.get("item") or "")
+        readout = (entry.get("readout") or "").strip() or (guessed.get("readout") or "")
+        if kind != "post":
+            ft_temp = item = readout = ""
+        name = save_file_name(path, kind, ft_temp, item, readout)
+        info = {"path": path, "source_name": source_name, "name": name, "kind": kind,
+                "ft_temp": ft_temp, "item": item, "readout": readout,
+                "guess": guess_file_kind(path), "guessed": guessed,
                 "parsed": None, "conflict": False, "size": None, "warnings": []}
         if not path or not os.path.isfile(path):
             errors.append("파일을 찾을 수 없습니다: %s" % (name or path))
@@ -13769,12 +13865,36 @@ def build_save_plan(payload):
         if os.path.splitext(name)[1].lower() not in (".csv", ".xlsx"):
             info["warnings"].append("확장자가 .csv / .xlsx 가 아니라 분석에서 읽지 않습니다.")
         if kind == "post":
-            parsed, warns = describe_post_file(path)
+            # R-100: 세 칸은 Post 에서 필수다. 비면 분석 드롭다운에 안 뜬다.
+            for label, value in (("FT Temp.", ft_temp), ("신뢰성 항목", item), ("Read-out", readout)):
+                if not value:
+                    errors.append("%s 의 %s 을(를) 고르세요." % (source_name, label))
+            for label, value in (("신뢰성 항목", item), ("Read-out", readout)):
+                if value and "_" in value:
+                    errors.append("%s 의 %s 에는 언더바(_)를 쓸 수 없습니다 — 파일명 토막이 밀립니다." % (source_name, label))
+            # 되읽기 검증 — 만든 이름을 분석기 파서에 다시 넣어 같은 값으로 돌아오는지 본다.
+            if ft_temp and item and readout and not errors:
+                back = parse_post_file_name(name)
+                if not back or not reliability_item_equal(back["item"], item) \
+                        or back["readout"].casefold() != readout.casefold():
+                    info["warnings"].append("만든 이름이 규칙대로 되읽히지 않습니다: %s" % name)
+                elif not (ft_temp_from_code(back["temp_code"]) == ft_temp
+                          or ft_temp in file_ft_temps(name)):
+                    info["warnings"].append("온도 %s 를 파일명에서 못 읽습니다 — FT Temp. 에 안 뜹니다." % ft_temp)
+                # 원본 이름의 온도코드와 고른 온도가 다르면 두 온도에 다 잡힌다.
+                source_temp = ft_temp_from_code(parse_post_file_name(source_name)["temp_code"]) \
+                    if parse_post_file_name(source_name) else None
+                if source_temp and source_temp != ft_temp:
+                    info["warnings"].append(
+                        "파일명의 온도코드는 %s 인데 %s 로 지정했습니다 — 두 온도 모두에 잡힙니다."
+                        % (source_temp, ft_temp))
+            # R-100: 경고는 '저장될 이름' 기준이다 — 원본 이름은 어차피 바뀐다.
+            parsed, warns = describe_post_file(name)
             info["parsed"] = parsed
             info["warnings"] += warns
         key = (kind, name.casefold())
         if key in seen:
-            errors.append("같은 이름의 파일을 같은 위치에 두 번 넣을 수 없습니다: %s" % name)
+            errors.append("같은 이름으로 저장되는 파일이 둘 있습니다: %s" % name)
         seen.add(key)
         target_dir = subdirs[kind]["path"]
         if target_dir:
@@ -13855,8 +13975,12 @@ def save_data_files(payload):
         if info["conflict"] and not plan["overwrite"]:
             skipped.append(info["name"])
             continue
-        shutil.copy2(info["path"], destination)
-        copied.append({"name": info["name"], "kind": info["kind"], "path": destination})
+        # R-100: 잘라내기다 (Eden 님 확정) — 원본은 남지 않는다.
+        if os.path.isfile(destination):
+            os.remove(destination)
+        shutil.move(info["path"], destination)
+        copied.append({"name": info["name"], "kind": info["kind"], "path": destination,
+                       "source_name": info.get("source_name") or info["name"]})
     return {"selection": plan["selection"], "folder": plan["folder"], "base": plan["base"],
             "subdirs": plan["subdirs"], "copied": copied, "skipped": skipped,
             "folder_created": not plan["folder_exists"]}
