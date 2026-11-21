@@ -218,6 +218,26 @@ ThreadingHTTPServer
   Purpose 는 폴더명의 **마지막** 토막이다.
 - 되읽기 확인: `00_MVT9-9_PCN Qual._7777_T` -> `type = "PCN Qual."` 로 정확히 돌아온다.
 
+### 항목 추가 (R-105)
+
+Plan 창의 `항목 추가` 버튼. **템플릿에 없는 신뢰성 항목을 사람이 더한다.**
+
+- 저장 자리는 **`custom_items.json`** 이다 (`.gitignore`). `condition_settings.json` 은
+  **Lot 단위**라 거기 넣으면 Lot 마다 다시 더해야 한다 — 더한 항목은 모든 Lot 에서 보인다.
+- **정의만 저장한다**: `item` · `label` · `sample_size` · `has_readout` · `copy_from`.
+  **입력칸(`fields`)은 저장하지 않고 '본뜬 항목' 에서 그때그때 복제한다.** 파싱 결과를
+  통째로 저장하면 템플릿이 바뀌어도 조용히 옛 구조로 남는다 — 정본은 여전히 템플릿이다.
+- 복제할 때 **`shared` 는 떼어낸다.** 더한 항목이 HTOL·LTOL·HAST 와 Datasheet Spec. 을
+  나눠 쓰면 한 곳을 고칠 때 같이 바뀐다.
+- 항목 이름은 **파일명 토막으로도 쓰이므로** 폴더명과 같은 규칙으로 막는다(공백·언더바 금지).
+  이미 있는 이름, 없는 `copy_from` 도 막는다.
+- `has_readout` 은 `item_has_readout()` 이 먼저 본다 (R-102 의 고정 목록보다 우선).
+- **지우기만 된다** (Eden 님 확정). 고칠 일은 지우고 다시 만든다. 템플릿 항목은 못 지운다.
+- 더하거나 지우면 표를 다시 그리는데, **그 전에 지금 입력된 값을 걷어 넘긴다**
+  (`reloadConditionTable`) — 적어둔 값을 잃으면 안 된다.
+- 더한 항목은 **`저장` 을 눌러야 그 Lot 의 계획에 들어간다.** 목록에 생기는 것과
+  계획에 들어가는 것은 다른 일이다.
+
 ### 저장 창의 Ver. · Lot No. · Purpose 목록 (R-104)
 
 `Product` 를 넣으면 분석 설정처럼 **`Ver.` -> `Lot No.` -> `Purpose` 목록이 차례로**

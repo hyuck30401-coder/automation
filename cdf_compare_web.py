@@ -2367,6 +2367,16 @@ HTML = r"""<!doctype html>
     .cd-note{ color:var(--r-ink3); font-size:11.5px }
     .cd-dur{ color:var(--r-ink3); font-size:11.5px; white-space:pre-line; max-width:210px }
     .cd-hint{ color:#b26b00 }
+    /* R-105: 항목 추가 */
+    .cd-add{ margin-top:12px; padding:10px 12px; border:1px solid var(--r-line-in);
+      border-radius:8px; background:var(--r-soft) }
+    .cd-addrow{ display:flex; flex-wrap:wrap; gap:8px 12px; align-items:flex-end }
+    .cd-addrow label{ display:flex; flex-direction:column; gap:3px; font-size:11.5px; color:var(--r-ink2) }
+    .cd-addrow input[type=text],.cd-addrow select{ height:26px; padding:0 6px;
+      border:1px solid var(--r-line-in); border-radius:6px; background:#fff; font-size:12px }
+    .cd-addrow .cd-addchk{ flex-direction:row; align-items:center; gap:5px; height:26px }
+    .cd-del{ border:0; background:none; color:var(--r-ink3); cursor:pointer; font-size:14px; line-height:1 }
+    .cd-del:hover{ color:#c0392b }
     /* R-097: 시험 등록 / 데이터 저장 탭 */
     .sp-pair{ display:flex; gap:6px }
     .sp-pair .sp-sub{ flex:1 1 0; min-width:0; padding:0 8px }
@@ -2839,8 +2849,25 @@ HTML = r"""<!doctype html>
   <div class="sv-mask" id="conditionModal" hidden>
     <div class="sv-box cd-box" role="dialog" aria-modal="true" aria-labelledby="cdTitle">
       <div class="sv-head"><b id="cdTitle">시험 조건 입력</b><span class="sv-sub" id="cdSub"></span><button type="button" class="sv-x" id="cdCloseBtn" title="닫기">&times;</button></div>
-      <div class="sv-body"><div id="cdBody"></div></div>
+      <div class="sv-body">
+        <div id="cdBody"></div>
+        <!-- R-105: 템플릿에 없는 항목을 더한다. 입력칸은 '본뜰 항목' 에서 복제한다. -->
+        <div class="cd-add" id="cdAddBox" hidden>
+          <div class="cd-addrow">
+            <label>항목 이름<input id="cdNewItem" type="text" placeholder="THB"></label>
+            <label>전체 이름<input id="cdNewLabel" type="text" placeholder="Temperature Humidity Bias"></label>
+            <label>S/S<input id="cdNewSize" type="text" class="cd-num" placeholder="77"></label>
+            <label>입력칸을 본뜰 항목<select id="cdNewCopy"></select></label>
+            <label class="cd-addchk"><input id="cdNewReadout" type="checkbox" checked><span>Read-out 있음</span></label>
+            <button type="button" class="sp-sub sm" id="cdNewAddBtn">추가</button>
+            <button type="button" class="sp-sub sm" id="cdNewCancelBtn">닫기</button>
+          </div>
+          <p class="cd-note">항목 이름은 파일명에도 쓰입니다 — 공백과 언더바(_)는 쓸 수 없습니다.
+            본뜬 항목의 입력칸이 그대로 생기고, 값은 따로 관리됩니다.</p>
+        </div>
+      </div>
       <div class="sv-foot">
+        <button type="button" class="sp-sub" id="cdAddBtn">항목 추가</button>
         <span class="sv-msg" id="cdMsg"></span>
         <button type="button" class="sp-sub" id="cdCancelBtn">취소</button>
         <button type="button" class="sp-go" id="cdSaveBtn">저장</button>
@@ -5734,6 +5761,71 @@ function conditionSelection() {
   };
 }
 
+/* ---- R-105: 항목 추가 ----------------------------------------------------------
+   표를 다시 그리기 전에 지금 입력된 값을 걷어 '저장값' 으로 넘긴다 — 추가하다가
+   적어둔 값을 잃으면 안 된다. */
+async function reloadConditionTable(message) {
+  const keep = { items: collectConditionItems() };
+  const spec = await (await fetch("/condition-spec")).json();
+  if (spec.error) throw new Error(spec.error);
+  conditionSpec = spec;
+  renderConditionTable(spec, keep, relTypeDefaults(spec));
+  renderConditionAddBox(spec);
+  if (message !== undefined) document.getElementById("cdMsg").textContent = message;
+}
+
+function renderConditionAddBox(spec) {
+  const sel = document.getElementById("cdNewCopy");
+  if (!sel) return;
+  const previous = sel.value;
+  sel.innerHTML = "";
+  [["", "(빈 항목 — 입력칸 없음)"]].concat((spec.items || [])
+    .filter(item => !item.custom).map(item => [item.item, item.item]))
+    .forEach(([value, label]) => {
+      const opt = document.createElement("option");
+      opt.value = value; opt.textContent = label;
+      sel.appendChild(opt);
+    });
+  sel.value = previous;
+}
+
+async function addCustomItem() {
+  const msg = document.getElementById("cdMsg");
+  const body = {
+    item: document.getElementById("cdNewItem").value.trim(),
+    label: document.getElementById("cdNewLabel").value.trim(),
+    sample_size: document.getElementById("cdNewSize").value.trim(),
+    copy_from: document.getElementById("cdNewCopy").value,
+    has_readout: document.getElementById("cdNewReadout").checked,
+  };
+  try {
+    const res = await fetch("/custom-items", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || "항목을 더하지 못했습니다.");
+    ["cdNewItem", "cdNewLabel", "cdNewSize"].forEach(id => { document.getElementById(id).value = ""; });
+    await reloadConditionTable("'" + body.item + "' 을(를) 더했습니다. 저장을 눌러야 계획에 들어갑니다.");
+  } catch (err) {
+    msg.textContent = err.message;
+  }
+}
+
+async function deleteCustomItem(name) {
+  if (!window.confirm("'" + name + "' 항목을 목록에서 지웁니다.\n이미 저장한 값은 그대로 남습니다. 계속할까요?")) return;
+  try {
+    const res = await fetch("/custom-items", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete", item: name }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || "지우지 못했습니다.");
+    await reloadConditionTable("'" + name + "' 을(를) 지웠습니다.");
+  } catch (err) {
+    document.getElementById("cdMsg").textContent = err.message;
+  }
+}
+
 /* R-096: 지금 고른 Rel. Type 의 기본 선택 항목·조건. 템플릿 시트가 정본이라
    화면에는 어떤 값도 적어두지 않는다 — 템플릿만 고치면 따라 바뀐다. */
 function relTypeDefaults(spec) {
@@ -5807,6 +5899,8 @@ async function openConditionModal() {
     if (!savedRes.ok || saved.error) throw new Error(saved.error || "저장된 조건을 읽지 못했습니다.");
     conditionSpec = spec;
     renderConditionTable(spec, saved, relTypeDefaults(spec));   /* R-096 */
+    renderConditionAddBox(spec);                                /* R-105 */
+    document.getElementById("cdAddBox").hidden = true;
     document.getElementById("cdSub").textContent =
       [conditionSelection().device, conditionSelection().ver,
        conditionSelection().lot ? "Lot " + conditionSelection().lot : ""].filter(Boolean).join(" · ")
@@ -5871,13 +5965,24 @@ function renderConditionTable(spec, saved, defaults = {}) {
     const name = document.createElement("td");
     name.className = "cd-item";
     name.appendChild(document.createTextNode(item.item));
+    /* R-105: 더한 항목만 지울 수 있다 — 템플릿 항목은 템플릿에서 고친다. */
+    if (item.custom) {
+      const del = document.createElement("button");
+      del.type = "button"; del.className = "cd-del"; del.textContent = "\u00d7";
+      del.title = "더한 항목 지우기";
+      del.addEventListener("click", () => deleteCustomItem(item.item));
+      name.appendChild(del);
+    }
     const full = document.createElement("small");
     full.textContent = item.label.replace(item.item, "").replace(/^\s*\(|\)\s*$/g, "");
     name.appendChild(full);
     tr.appendChild(name);
 
-    /* R-099: S/S 기본값은 템플릿 B열이 정한다. 저장값이 있으면 그쪽이 우선이다. */
-    const sizeDefault = useDefaults ? (item.sample_size || "") : "";
+    /* R-099: S/S 기본값은 템플릿 B열이 정한다. 저장값이 있으면 그쪽이 우선이다.
+       R-105: '저장값이 있다' 는 그 줄에 저장값이 있다는 뜻이다. 창을 다시 그릴 때
+       방금 더한 항목은 저장값이 없으므로 기본값이 붙어야 한다. */
+    const sizeDefault = Object.prototype.hasOwnProperty.call(saved.items || {}, item.item)
+      ? "" : (item.sample_size || "");
     [["sample_size", entry.sample_size !== undefined ? entry.sample_size : sizeDefault],
      ["sample_first", entry.sample_first],
      ["sample_last", entry.sample_last]].forEach(([key, value]) => {
@@ -6084,6 +6189,16 @@ function bindConditionInput() {
   document.getElementById("cdCloseBtn").addEventListener("click", close);
   document.getElementById("cdCancelBtn").addEventListener("click", close);
   document.getElementById("cdSaveBtn").addEventListener("click", saveConditionModal);
+  /* R-105 */
+  document.getElementById("cdAddBtn").addEventListener("click", () => {
+    const box = document.getElementById("cdAddBox");
+    box.hidden = !box.hidden;
+    if (!box.hidden) document.getElementById("cdNewItem").focus();
+  });
+  document.getElementById("cdNewAddBtn").addEventListener("click", addCustomItem);
+  document.getElementById("cdNewCancelBtn").addEventListener("click", () => {
+    document.getElementById("cdAddBox").hidden = true;
+  });
   document.getElementById("conditionModal").addEventListener("mousedown", event => {
     if (event.target === document.getElementById("conditionModal")) close();
   });
@@ -12456,6 +12571,7 @@ RELIABILITY_TYPES = ["ERT", "Qual.", "Qual. (Q100)", "PCN Qual.", "ORT"]
 # 만들어졌으므로, 상수가 생긴 이 자리에서 한 번 더 치환한다.
 HTML = HTML.replace("__RELIABILITY_TYPES__", json.dumps(RELIABILITY_TYPES, ensure_ascii=False))
 HTML = HTML.replace("__RELIABILITY_ITEMS__", json.dumps(RELIABILITY_ITEMS, ensure_ascii=False))
+# R-105: 더한 항목은 실행 중에 바뀐다. 저장 창은 /condition-spec 으로 받아 쓴다.
 HTML = HTML.replace("__NO_READOUT_ITEMS__", json.dumps(list(NO_READOUT_ITEMS), ensure_ascii=False))
 
 # R-037: 파일명 표기와 화면 표기가 다른 신뢰성 항목의 별칭 (키·값 모두 대문자 기준).
@@ -12482,11 +12598,27 @@ def canonical_reliability_item(name):
 
 
 def item_has_readout(item):
-    """R-102: 그 항목에 Read-out 토막이 붙는가. ESD 와 LU 는 안 붙는다."""
-    text = canonical_reliability_item(item).upper()
+    """R-102: 그 항목에 Read-out 토막이 붙는가. ESD 와 LU 는 안 붙는다.
+
+    R-105: 사람이 더한 항목은 추가할 때 고른 값을 따른다.
+    """
+    name = str(item or "").strip()
+    for extra in load_custom_items():
+        if reliability_item_equal(extra["item"], name):
+            return bool(extra.get("has_readout", True))
+    text = canonical_reliability_item(name).upper()
     if text.startswith("ESD_"):
         text = text[4:]
     return text not in NO_READOUT_ITEMS
+
+
+def save_item_options():
+    """R-105: 저장 창의 신뢰성 항목 드롭다운. 템플릿 9종 + 사람이 더한 항목."""
+    options = list(RELIABILITY_ITEMS)
+    for extra in load_custom_items():
+        if not any(reliability_item_equal(extra["item"], known) for known in options):
+            options.append(extra["item"])
+    return options
 
 
 def reliability_item_equal(left, right):
@@ -13165,6 +13297,9 @@ def summary_sheet_path(payloads):
 CONDITION_SHEET_NAME = "Condition 입력창"
 CONDITION_SETTINGS_FILE = "condition_settings.json"
 CONDITION_SETTINGS_LOCK = threading.Lock()
+# R-105: 템플릿에 없는 신뢰성 항목을 사람이 더한 것. 사람마다 다르므로 저장소에 올리지 않는다.
+CUSTOM_ITEMS_FILE = "custom_items.json"
+CUSTOM_ITEMS_LOCK = threading.Lock()
 CONDITION_FIRST_ROW = 3
 CONDITION_ADD_MARK = "+ add"
 # 템플릿 항목 이름 -> 툴의 RELIABILITY_ITEMS 이름. 나머지(LTOL·ELFR·ESD_MM)는
@@ -13174,6 +13309,77 @@ CONDITION_ITEM_ALIASES = {"ESD_HBM": "HBM", "ESD_CDM": "CDM"}
 
 def condition_settings_path():
     return os.path.join(app_base_dir(), CONDITION_SETTINGS_FILE)
+
+
+def custom_items_path():
+    return os.path.join(app_base_dir(), CUSTOM_ITEMS_FILE)
+
+
+def load_custom_items():
+    """R-105: 사람이 더한 항목의 '정의' 만 보관한다.
+
+    입력칸(fields)은 저장하지 않고 **본뜬 항목에서 그때그때 복제**한다. 파싱 결과를
+    통째로 저장해 두면 템플릿이 바뀌었을 때 조용히 옛 구조로 남는다 — 정본은 여전히
+    템플릿이어야 한다.
+    """
+    with CUSTOM_ITEMS_LOCK:
+        try:
+            with io.open(custom_items_path(), encoding="utf-8") as fh:
+                store = json.load(fh)
+        except Exception:
+            store = {}
+    items = store.get("items") if isinstance(store, dict) else None
+    return [entry for entry in (items or []) if isinstance(entry, dict) and entry.get("item")]
+
+
+def save_custom_items(items):
+    with CUSTOM_ITEMS_LOCK:
+        write_json_file(custom_items_path(), {"items": items,
+                                              "updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S")})
+    return items
+
+
+def add_custom_item(payload):
+    """항목 하나를 더한다. 이름은 파일명 토막으로도 쓰이므로 폴더명과 같은 규칙으로 막는다."""
+    name = str((payload or {}).get("item") or "").strip()
+    errors = []
+    _value, errs = validate_name_token("항목 이름", name)
+    errors += errs
+    if name and " " in name:
+        errors.append("항목 이름에는 공백을 쓸 수 없습니다 — 파일명 토막이 밀립니다.")
+    spec_items = []
+    try:
+        spec_items = [entry["item"] for entry in (condition_spec().get("items") or [])]
+    except Exception:
+        spec_items = []
+    if name and any(reliability_item_equal(name, known) for known in spec_items):
+        errors.append("'%s' 은(는) 이미 있는 항목입니다." % name)
+    copy_from = str((payload or {}).get("copy_from") or "").strip()
+    if copy_from and copy_from not in spec_items:
+        errors.append("본뜰 항목 '%s' 을(를) 찾을 수 없습니다." % copy_from)
+    if errors:
+        raise ValueError(errors[0])
+    entry = {
+        "item": name,
+        "label": str((payload or {}).get("label") or "").strip() or name,
+        "sample_size": str((payload or {}).get("sample_size") or "").strip(),
+        "has_readout": bool((payload or {}).get("has_readout", True)),
+        "copy_from": copy_from,
+    }
+    items = [row for row in load_custom_items() if not reliability_item_equal(row["item"], name)]
+    items.append(entry)
+    save_custom_items(items)
+    return entry
+
+
+def delete_custom_item(name):
+    name = str(name or "").strip()
+    items = load_custom_items()
+    kept = [row for row in items if not reliability_item_equal(row["item"], name)]
+    if len(kept) == len(items):
+        raise ValueError("'%s' 은(는) 더한 항목이 아닙니다 — 템플릿 항목은 지울 수 없습니다." % name)
+    save_custom_items(kept)
+    return {"deleted": name}
 
 
 def condition_settings_key(selection):
@@ -13531,8 +13737,32 @@ def condition_spec():
             sample_size = ""
         items.append({
             "item": key, "label": label, "notes": notes, "fields": fields,
-            "sample_size": sample_size,
+            "sample_size": sample_size, "custom": False,       # R-105
             "duration": duration, "analysis_item": CONDITION_ITEM_ALIASES.get(key, key),
+        })
+    # R-105: 사람이 더한 항목을 템플릿 항목 뒤에 붙인다. 입력칸은 '본뜬 항목' 에서 복제한다.
+    known = {entry["item"] for entry in items}
+    by_name = {entry["item"]: entry for entry in items}
+    for extra in load_custom_items():
+        if extra["item"] in known:
+            continue
+        source = by_name.get(extra.get("copy_from") or "")
+        fields = []
+        for field in (source or {}).get("fields", []):
+            copied = dict(field)
+            # 공유 칸(Datasheet Spec. 의 K3:K6 같은)은 복제하지 않는다 — 더한 항목이
+            # 원래 항목들과 값을 나눠 쓰면 한 곳을 고칠 때 같이 바뀐다.
+            copied.pop("shared", None)
+            fields.append(copied)
+        items.append({
+            "item": extra["item"],
+            "label": extra.get("label") or extra["item"],
+            "notes": [], "fields": fields, "duration": None,
+            "analysis_item": extra["item"],
+            "sample_size": extra.get("sample_size") or "",
+            "custom": True,                      # 화면이 '지우기' 를 붙일 때 쓴다
+            "copy_from": extra.get("copy_from") or "",
+            "has_readout": bool(extra.get("has_readout", True)),
         })
     # R-096: Rel. Type 별 기본값을 같이 싣는다 — 화면이 창을 열 때 바로 쓴다.
     return {"sheet": CONDITION_SHEET_NAME, "template": state, "items": items,
@@ -14951,6 +15181,12 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self.send_json({"error": str(exc)}, status=400)
             return
+        if parsed.path == "/custom-items":                        # R-105
+            try:
+                self.send_json({"items": load_custom_items()})
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, status=400)
+            return
         if parsed.path == "/condition-settings":                  # R-087
             try:
                 query = parse_qs(parsed.query)
@@ -15091,6 +15327,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/browse-data-root":
             try:
                 self.send_json(browse_data_root())
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, status=400)
+            return
+        if self.path == "/custom-items":                          # R-105
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                if (body.get("action") or "add") == "delete":
+                    self.send_json(delete_custom_item(body.get("item")))
+                else:
+                    self.send_json({"added": add_custom_item(body)})
             except Exception as exc:
                 self.send_json({"error": str(exc)}, status=400)
             return
