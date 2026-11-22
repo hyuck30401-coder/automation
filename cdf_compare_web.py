@@ -2343,27 +2343,54 @@ HTML = r"""<!doctype html>
       font-size:16px; line-height:1; cursor:pointer }
     .sv-del:hover{ background:var(--r-soft); color:var(--r-ink2) }
     /* ---- R-087 시험 조건 입력 ---- */
-    .cd-box{ width:min(1180px,100%) }
+    .cd-box{ width:min(1680px,96vw) }
+    /* R-108: 예전에 'width:100%' 가 칸을 짓눌러 S/S 의 58px 짜리 칸이 18px 로 잘렸다.
+       원인은 전역 input[type=text]{width:100%} 이라 칸이 끝없이 줄어든 것이었고 아래에서
+       풀었다. 칸폭이 최소폭을 잡아 주므로 100% 로 두어도 눌리지 않고, 자리가 모자라면
+       머리글이 먼저 줄바꿈한다 (max-content 는 줄바꿈을 못 해 표가 창을 넘는다). */
+    #cdBody{ min-width:0; overflow-x:auto; padding-bottom:2px }
     .cd-table{ width:100%; border-collapse:collapse; font-size:12px }
     .cd-table th,.cd-table td{ border:1px solid var(--r-line-in); padding:6px 8px; vertical-align:middle }
     .cd-table th{ background:var(--r-soft); font-weight:700; white-space:nowrap }
     .cd-item{ font-weight:700; color:var(--r-ink); white-space:nowrap }
     .cd-item small{ display:block; font-weight:500; color:var(--r-ink3); font-size:11px }
-    .cd-fields{ display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center }
+    /* R-108: 칸 이름은 둘째 머리글 줄에 있고, 각 줄은 그 열에 맞춰 떨어진다. */
+    /* 긴 칸 이름("Stress Voltage 당 Sample 수")까지 한 줄로 버티면 그 열 하나가
+       80px 를 더 먹는다. 머리글만 줄바꿈을 허용해 표가 창 안에 들어오게 한다. */
+    .cd-table th.cd-sub{ font-weight:600; font-size:11px; color:var(--r-ink2); padding:3px 6px;
+      white-space:normal; line-height:1.25 }   /* .cd-table th 의 nowrap 을 이겨야 접힌다 */
+    .cd-table td.cd-item small{ white-space:normal; line-height:1.3 }
+    .cd-f2{ padding:4px 6px; text-align:center; white-space:nowrap }
+    .cd-f2.na{ background:var(--r-soft) }
+    .cd-modes{ display:inline-flex; gap:7px; white-space:nowrap }
+    .cd-modes label{ display:inline-flex; align-items:center; gap:2px; font-weight:500 }
+    /* R-109: 여러 항목이 같이 쓰는 칸은 표 위에 한 번만. */
+    .cd-common{ display:flex; flex-wrap:wrap; align-items:center; gap:7px 14px;
+      background:var(--r-acc-s); border:1px solid #C6D0F5; border-radius:8px;
+      padding:8px 12px; margin-bottom:10px; font-size:12px }
+    .cd-common b{ font-weight:700 }
+    .cd-common input{ height:26px; padding:0 6px; border:1px solid var(--r-line-in);
+      border-radius:6px; font:inherit; background:#fff }
     .cd-f{ display:inline-flex; align-items:center; gap:5px; white-space:nowrap }
     .cd-f label{ color:var(--r-ink2); font-weight:600 }
     .cd-f .unit{ color:var(--r-ink3) }
     .cd-table input,.cd-table select{ height:26px; padding:0 6px; border:1px solid var(--r-line-in);
       border-radius:6px; background:#fff; color:var(--r-ink); font-family:inherit; font-size:12px }
+    /* R-108: 이 페이지에는 전역으로 input[type=text]{width:100%} 와 select{min-width:240px}
+       이 걸려 있다. 둘 다 .cd-num(0,1,0) 과 인라인 폭을 이겨 버려 '125' 가 '12!' 로 잘리고
+       LU 의 Ta 가 240px 로 벌어졌다. 조건표 안에서만 풀어 칸이 제 폭을 갖게 한다. */
+    .cd-table input[type="text"],.cd-common input[type="text"]{ width:auto }
+    .cd-table select,.cd-common select{ min-width:0 }
+    .cd-table input.cd-num{ width:58px }
     .cd-table input:focus,.cd-table select:focus{ outline:none; border-color:var(--r-acc) }
     .cd-table input[readonly]{ background:var(--r-soft); color:var(--r-ink3) }
     .cd-num{ width:58px; text-align:center }
     /* R-089: 항목별 체크박스 — 이 Lot 에서 그 시험을 하는지 */
     .cd-table input[type=checkbox]{ height:15px; width:15px; padding:0; accent-color:var(--r-acc) }
     .cd-chk{ width:34px; text-align:center }
-    .cd-table tr.cd-off .cd-item,.cd-table tr.cd-off .cd-fields,
+    .cd-table tr.cd-off .cd-item,.cd-table tr.cd-off .cd-f2,
     .cd-table tr.cd-off .cd-num{ opacity:.45 }
-    .cd-val{ width:92px }
+    .cd-val{ width:92px }                 /* R-108 이후 칸폭은 내용에 맞춰 덮어쓴다 */
     .cd-note{ color:var(--r-ink3); font-size:11.5px }
     .cd-dur{ color:var(--r-ink3); font-size:11.5px; white-space:pre-line; max-width:210px }
     .cd-hint{ color:#b26b00 }
@@ -5913,19 +5940,194 @@ async function openConditionModal() {
   }
 }
 
+/* R-106: 입력칸 열 목록. 템플릿 2행 머리글이 정본이고, 서버가 그대로 실어 보낸다.
+   예전 템플릿으로 띄운 창도 죽지 않게 항목들이 쓰는 라벨로 보충한다. */
+function conditionColumns(spec) {
+  const out = [], seen = new Set();
+  (spec.columns || []).forEach(col => { seen.add(col.label); out.push(col); });
+  (spec.items || []).forEach(item => (item.fields || []).forEach(field => {
+    if (field.note || seen.has(field.label)) return;
+    seen.add(field.label);
+    out.push({ label: field.label, group: field.group, header: "" });
+  }));
+  return out;
+}
+
+/* R-106: 템플릿 기본값. Rel. Type 마다 기본이 갈리는 칸(HTOL 의 Duration)은
+   지금 고른 Rel. Type 것을 쓴다 — 템플릿의 "168(Default if ERT)/500(Default if Qual.)". */
+function conditionTemplateDefault(field) {
+  const type = (document.getElementById("svType")?.value || "").trim();
+  const byType = field.rel_default || {};
+  return byType[type] || field.default || "";
+}
+
+/* 칸폭은 그 칸이 받을 수 있는 가장 긴 값에 맞춘다 — 전부 같은 폭으로 두면
+   '77' 에도 넓은 칸을 쓰고 '-60 ~ 150' 은 잘린다. */
+function conditionFieldWidth(field) {
+  let longest = 3;
+  (field.options || []).forEach(option => { longest = Math.max(longest, String(option).length); });
+  longest = Math.max(longest, String(field.default || "").length, String(field.fixed || "").length);
+  /* 칸은 border-box 라 좌우 여백 12px 와 테두리 2px 이 글자 자리를 먹는다.
+     'ch' 만 주면 '125' 가 '12(' 로 잘리므로 여백을 따로 더한다. */
+  return "calc(" + Math.min(Math.max(longest + 2, 5), 15) + "ch + 20px)";
+}
+
+/* 값에 단위가 이미 붙어 있으면(자동입력의 '96hrs') 단위를 또 쓰지 않는다. */
+function syncConditionUnit(control, unitEl, unit) {
+  if (!unitEl) return;
+  const value = (control.value || "").trim().toLowerCase();
+  unitEl.hidden = !!value && value.endsWith(String(unit).trim().toLowerCase());
+}
+
+/* 입력칸 하나를 만든다. 표 안과 공통 영역(R-109)이 같이 쓴다. */
+function buildConditionControl(field, current, scope) {
+  const cell = document.createElement("span");
+  cell.className = "cd-f";
+  const key = conditionFieldKey(field);
+  let control;
+  if (field.kind === "checkbox") {
+    /* R-088: ESD 의 Mode, LU 의 I-Test/V-Test — 여러 개를 고른다. */
+    control = document.createElement("input");
+    control.type = "hidden"; control.value = current;
+    const chosen = new Set(current.split(",").map(t => t.trim()).filter(Boolean));
+    const modes = document.createElement("span");
+    modes.className = "cd-modes";
+    (field.options || []).forEach(option => {
+      const wrap = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox"; box.checked = chosen.has(option);
+      box.addEventListener("change", () => {
+        if (box.checked) chosen.add(option); else chosen.delete(option);
+        control.value = (field.options || []).filter(o => chosen.has(o)).join(", ");
+      });
+      wrap.appendChild(box);
+      wrap.appendChild(document.createTextNode(option));
+      modes.appendChild(wrap);
+    });
+    cell.appendChild(modes);
+  } else if (field.kind === "auto") {
+    /* 값이 다른 칸에서 따라오는 칸 — 직접 못 고친다. */
+    control = document.createElement("input");
+    control.type = "text"; control.readOnly = true; control.className = "cd-val";
+    control.value = current;
+    control.dataset.autoKey = field.auto_key || "";
+    control.dataset.autoMap = JSON.stringify(field.auto || {});
+    control.title = field.label + " 는 " + (field.auto_key || "") + " 값에 따라 자동으로 정해집니다";
+  } else if (field.fixed) {
+    control = document.createElement("input");
+    control.type = "text"; control.readOnly = true; control.className = "cd-val";
+    control.value = field.fixed;
+    control.title = "템플릿에서 고정값으로 정한 칸입니다";
+  } else if ((field.options || []).length && !field.free) {
+    control = document.createElement("select");
+    field.options.forEach(option => {
+      const el = document.createElement("option");
+      el.value = option; el.textContent = option; control.appendChild(el);
+    });
+    control.value = current;
+  } else {
+    control = document.createElement("input");
+    control.type = "text"; control.className = "cd-val";
+    control.value = current;
+    if ((field.options || []).length) {
+      const listId = "cdlist-" + scope + "-" + key.replace(/[^A-Za-z0-9]+/g, "_");
+      const list = document.createElement("datalist");
+      list.id = listId;
+      field.options.forEach(option => {
+        const el = document.createElement("option"); el.value = option; list.appendChild(el);
+      });
+      cell.appendChild(list);
+      control.setAttribute("list", listId);
+    }
+    if (!field.options?.length && !field.default) control.placeholder = "직접입력";
+  }
+  if (control.type !== "hidden") control.style.width = conditionFieldWidth(field);
+  control.dataset.field = key;
+  control.dataset.fieldLabel = field.label;
+  if (field.shared) {
+    control.title = "여러 항목이 같이 쓰는 칸입니다 — 한 곳을 고치면 같이 바뀝니다";
+    control.addEventListener("input", () => syncSharedCondition(key, control.value, control));
+    control.addEventListener("change", () => syncSharedCondition(key, control.value, control));
+  }
+  control.title = (control.title ? control.title + "\n" : "") + "템플릿: " + (field.raw || "");
+  cell.appendChild(control);
+  if (field.unit) {
+    const unit = document.createElement("span");
+    unit.className = "unit"; unit.textContent = field.unit;
+    cell.appendChild(unit);
+    syncConditionUnit(control, unit, field.unit);
+    control.addEventListener("input", () => syncConditionUnit(control, unit, field.unit));
+    control.addEventListener("change", () => syncConditionUnit(control, unit, field.unit));
+  }
+  return { cell, control };
+}
+
+/* R-109: Vcc Spec. 처럼 여러 항목이 같이 쓰는 칸은 줄마다 되풀이할 이유가 없다.
+   표에서 빼고 위에 한 번만 그린다. 저장 형태는 그대로다 — collectConditionItems 가
+   이 값을 그 칸을 쓰는 항목들에 도로 넣어준다. */
+function renderConditionCommon(spec, saved, columns) {
+  const bar = document.createElement("div");
+  bar.className = "cd-common";
+  bar.id = "cdCommon";
+  const labels = new Set(columns.map(col => col.label));
+  const done = new Set();
+  (spec.items || []).forEach(item => {
+    const entry = (saved.items || {})[item.item] || {};
+    (item.fields || []).forEach(field => {
+      if (field.note || !labels.has(field.label)) return;
+      const key = conditionFieldKey(field);
+      if (done.has(key)) return;
+      done.add(key);
+      const owners = (spec.items || [])
+        .filter(other => (other.fields || []).some(f => conditionFieldKey(f) === key))
+        .map(other => other.item);
+      let current = "";
+      owners.forEach(name => {
+        const value = (((saved.items || {})[name] || {}).values || {})[key];
+        if (!current && value) current = value;
+      });
+      if (!current) current = conditionTemplateDefault(field) || field.fixed || "";
+      const title = document.createElement("b");
+      title.textContent = field.label;
+      bar.appendChild(title);
+      bar.appendChild(buildConditionControl(field, current, "common").cell);
+      /* 같은 이름의 칸이 둘 이상 올 수 있다 — 템플릿이 묶어 둔 칸과, R-105 로 더한
+         항목이 복제해 간 제 칸은 값을 나눠 쓰지 않는다. 누구 것인지 적어 구분한다. */
+      const note = document.createElement("small");
+      note.className = "cd-note";
+      note.textContent = owners.length > 1
+        ? "(" + owners.join(" · ") + " 공통)"
+        : "(" + owners.join("") + " 전용)";
+      bar.appendChild(note);
+    });
+  });
+  bar.hidden = !done.size;
+  return bar;
+}
+
 function renderConditionTable(spec, saved, defaults = {}) {
   /* R-096: 저장값이 하나라도 있으면 그쪽이 정본이다. 아무것도 없을 때만 Rel. Type
      기본값으로 출발한다 — 사람이 고친 값을 템플릿이 덮으면 안 된다. */
   const useDefaults = !Object.keys(saved.items || {}).length;
   const box = document.getElementById("cdBody");
   box.innerHTML = "";
+
+  /* R-106: 칸 순서는 템플릿 열 순서다. R-109: 공통 칸은 표에서 빼 위로 올린다. */
+  const columns = conditionColumns(spec);
+  const commonCols = columns.filter(col => col.group === "spec");
+  const cols = columns.filter(col => col.group !== "spec");
+  /* R-107: 묶음 머리글도 템플릿이 정한다 (1행). */
+  const headText = (cols.find(col => col.header) || {}).header || "Stress Information";
+
+  box.appendChild(renderConditionCommon(spec, saved, commonCols));
+
   const table = document.createElement("table");
   table.className = "cd-table";
   const thead = document.createElement("thead");
   const hr = document.createElement("tr");
   /* R-089: 맨 왼쪽은 '이 시험을 한다' 체크 — 헤더의 것은 전체 선택/해제 */
   const allTh = document.createElement("th");
-  allTh.className = "cd-chk";
+  allTh.className = "cd-chk"; allTh.rowSpan = 2;
   const allBox = document.createElement("input");
   allBox.type = "checkbox";
   allBox.title = "전체 선택 / 해제";
@@ -5936,9 +6138,25 @@ function renderConditionTable(spec, saved, defaults = {}) {
     });
   });
   allTh.appendChild(allBox); hr.appendChild(allTh);
-  [["Rel. Item", 1], ["S/S", 1], ["First #", 1], ["Last #", 1], ["Stress Condition / Duration / Datasheet Spec.", 1]]
-    .forEach(([label]) => { const th = document.createElement("th"); th.textContent = label; hr.appendChild(th); });
-  thead.appendChild(hr); table.appendChild(thead);
+  ["Rel. Item", "S/S", "First #", "Last #"].forEach(label => {
+    const th = document.createElement("th");
+    th.textContent = label; th.rowSpan = 2; hr.appendChild(th);
+  });
+  const groupTh = document.createElement("th");
+  groupTh.textContent = headText;
+  groupTh.colSpan = Math.max(cols.length, 1);
+  hr.appendChild(groupTh);
+  thead.appendChild(hr);
+  /* R-108: 둘째 줄이 칸 이름이다. 줄마다 칸 수가 달라도 세로는 여기서 맞는다. */
+  const sub = document.createElement("tr");
+  cols.forEach(col => {
+    const th = document.createElement("th");
+    th.className = "cd-sub"; th.textContent = col.label;
+    sub.appendChild(th);
+  });
+  if (!cols.length) sub.appendChild(document.createElement("th"));
+  thead.appendChild(sub);
+  table.appendChild(thead);
   const tbody = document.createElement("tbody");
 
   (spec.items || []).forEach(item => {
@@ -5968,7 +6186,7 @@ function renderConditionTable(spec, saved, defaults = {}) {
     /* R-105: 더한 항목만 지울 수 있다 — 템플릿 항목은 템플릿에서 고친다. */
     if (item.custom) {
       const del = document.createElement("button");
-      del.type = "button"; del.className = "cd-del"; del.textContent = "\u00d7";
+      del.type = "button"; del.className = "cd-del"; del.textContent = "×";
       del.title = "더한 항목 지우기";
       del.addEventListener("click", () => deleteCustomItem(item.item));
       name.appendChild(del);
@@ -6000,118 +6218,48 @@ function renderConditionTable(spec, saved, defaults = {}) {
     });
     refreshSampleLast(tr);
 
-    const fieldsCell = document.createElement("td");
-    const wrap = document.createElement("div");
-    wrap.className = "cd-fields";
-    (item.notes || []).forEach(text => {
-      const note = document.createElement("span");
-      note.className = "cd-note"; note.textContent = text;
-      wrap.appendChild(note);
-    });
+    /* R-108: 템플릿 열 하나에 칸 하나. 해당 없는 항목은 빈 칸으로 두어 세로를 맞춘다. */
+    const byLabel = {};
     (item.fields || []).forEach(field => {
-      if (field.note) {
-        const note = document.createElement("span");
-        note.className = "cd-note"; note.textContent = field.label + " " + field.note;
-        wrap.appendChild(note); return;
-      }
-      const cell = document.createElement("span");
-      cell.className = "cd-f";
-      const label = document.createElement("label");
-      label.textContent = field.label;
-      cell.appendChild(label);
-      const key = conditionFieldKey(field);
-      /* R-096: 저장값 > Rel. Type 기본값 > 템플릿 기본값 순으로 고른다. */
-      const relDefault = useDefaults ? ((defaults[item.item] || {})[field.label] || "") : "";
-      const seeded = field.kind === "checkbox"
-        ? defaultCheckboxValue(relDefault, field.options)
-        : relDefault;
-      const current = values[key] !== undefined ? values[key]
-        : (seeded || field.fixed || field.default || "");
-      let control;
-      if (field.kind === "checkbox") {
-        /* R-088: ESD 의 Mode — 여러 개를 고른다. 값은 고른 것만 쉼표로 잇는다. */
-        control = document.createElement("input");
-        control.type = "hidden"; control.value = current;
-        const chosen = new Set(current.split(",").map(t => t.trim()).filter(Boolean));
-        (field.options || []).forEach(option => {
-          const wrap = document.createElement("label");
-          wrap.style.cssText = "display:inline-flex;align-items:center;gap:3px;font-weight:500";
-          const box = document.createElement("input");
-          box.type = "checkbox"; box.checked = chosen.has(option);
-          box.addEventListener("change", () => {
-            if (box.checked) chosen.add(option); else chosen.delete(option);
-            control.value = (field.options || []).filter(o => chosen.has(o)).join(", ");
-          });
-          wrap.appendChild(box);
-          wrap.appendChild(document.createTextNode(option));
-          cell.appendChild(wrap);
-        });
-      } else if (field.kind === "auto") {
-        /* 값이 다른 칸에서 따라오는 칸 — 직접 못 고친다. */
-        control = document.createElement("input");
-        control.type = "text"; control.readOnly = true; control.className = "cd-val";
-        control.value = current;
-        control.dataset.autoKey = field.auto_key || "";
-        control.dataset.autoMap = JSON.stringify(field.auto || {});
-        control.title = field.label + " 는 " + (field.auto_key || "") + " 값에 따라 자동으로 정해집니다";
-      } else if (field.fixed) {
-        control = document.createElement("input");
-        control.type = "text"; control.readOnly = true; control.className = "cd-val";
-        control.value = field.fixed;
-        control.title = "템플릿에서 고정값으로 정한 칸입니다";
-      } else if ((field.options || []).length && !field.free) {
-        control = document.createElement("select");
-        field.options.forEach(option => {
-          const el = document.createElement("option");
-          el.value = option; el.textContent = option; control.appendChild(el);
-        });
-        control.value = current;
-      } else {
-        control = document.createElement("input");
-        control.type = "text"; control.className = "cd-val";
-        control.value = current;
-        if ((field.options || []).length) {
-          const listId = "cdlist-" + item.item + "-" + key.replace(/[^A-Za-z0-9]+/g, "_");
-          const list = document.createElement("datalist");
-          list.id = listId;
-          field.options.forEach(option => {
-            const el = document.createElement("option"); el.value = option; list.appendChild(el);
-          });
-          cell.appendChild(list);
-          control.setAttribute("list", listId);
-        }
-        if (!field.options?.length && !field.default) control.placeholder = "직접입력";
-      }
-      control.dataset.field = key;
-      control.dataset.fieldLabel = field.label;
-      if (field.shared) {
-        control.title = "여러 항목이 같이 쓰는 칸입니다 — 한 곳을 고치면 같이 바뀝니다";
-        control.addEventListener("input", () => syncSharedCondition(key, control.value, control));
-        control.addEventListener("change", () => syncSharedCondition(key, control.value, control));
-      }
-      if (field.group === "env" || field.group === "volt") {
-        control.addEventListener("change", () => refreshAutoDuration(tr));
-        control.addEventListener("input", () => refreshAutoDuration(tr));
-      }
-      control.title = (control.title ? control.title + "\n" : "") + "템플릿: " + (field.raw || "");
-      cell.appendChild(control);
-      if (field.unit) {
-        const unit = document.createElement("span");
-        unit.className = "unit"; unit.textContent = field.unit;
-        cell.appendChild(unit);
-      }
-      wrap.appendChild(cell);
+      if (field.note) return;
+      if (!byLabel[field.label]) byLabel[field.label] = field;
     });
-    fieldsCell.appendChild(wrap);
-    tr.appendChild(fieldsCell);
-
-    /* R-088: Duration 이 입력칸으로 들어가 '참고' 열은 비게 됐다. 남은 안내 문구가 있으면
-       조건 칸 끝에 붙이고, 열 자체는 없앴다. */
-    if (item.duration && (item.duration.note || item.duration.raw)) {
-      const note = document.createElement("span");
+    const noteTexts = (item.notes || []).slice();
+    (item.fields || []).forEach(field => {
+      if (field.note) noteTexts.push(field.label + " " + field.note);
+    });
+    cols.forEach(col => {
+      const td = document.createElement("td");
+      td.className = "cd-f2";
+      const field = byLabel[col.label];
+      if (!field) {
+        td.classList.add("na");
+        td.title = item.item + " 에는 " + col.label + " 칸이 없습니다 (템플릿 N/A)";
+      } else {
+        /* R-096: 저장값 > Rel. Type 기본값 > 템플릿 기본값 순으로 고른다. */
+        const key = conditionFieldKey(field);
+        const relDefault = useDefaults ? ((defaults[item.item] || {})[field.label] || "") : "";
+        const seeded = field.kind === "checkbox"
+          ? defaultCheckboxValue(relDefault, field.options)
+          : relDefault;
+        const current = values[key] !== undefined ? values[key]
+          : (seeded || field.fixed || conditionTemplateDefault(field) || "");
+        const built = buildConditionControl(field, current, item.item);
+        if (field.group === "env" || field.group === "volt") {
+          built.control.addEventListener("change", () => refreshAutoDuration(tr));
+          built.control.addEventListener("input", () => refreshAutoDuration(tr));
+        }
+        td.appendChild(built.cell);
+      }
+      tr.appendChild(td);
+    });
+    if (!cols.length) tr.appendChild(document.createElement("td"));
+    if (noteTexts.length) {
+      const last = tr.lastElementChild;
+      const note = document.createElement("div");
       note.className = "cd-note";
-      note.textContent = item.duration.note || item.duration.raw;
-      wrap.appendChild(note);
+      note.textContent = noteTexts.join(" / ");
+      last.appendChild(note);
     }
     tbody.appendChild(tr);
   });
@@ -6123,7 +6271,7 @@ function renderConditionTable(spec, saved, defaults = {}) {
   foot.style.marginTop = "10px";
   foot.textContent = "입력칸과 기본값은 템플릿의 '" + spec.sheet + "' 시트가 정합니다. "
     + "칸에 마우스를 올리면 템플릿 원문이 보입니다. "
-    + "회색 칸은 템플릿이 고정값으로 정했거나 다른 칸에서 따라오는 값입니다.";
+    + "회색 칸은 그 항목에 해당하지 않거나, 템플릿이 고정값으로 정했거나 다른 칸에서 따라오는 값입니다.";
   box.appendChild(foot);
 }
 
@@ -6139,18 +6287,37 @@ function collectConditionItems() {
     const selected = !!tr.querySelector("[data-selected]")?.checked;   /* R-089 */
     items[name] = { selected, sample_size: size, sample_first: first, sample_last: last, values };
   });
+  /* R-109: 공통 칸(Vcc Spec.)은 표 밖에 있어 위 반복문이 보지 못한다. 그 칸을 쓰는
+     항목들의 values 에 같은 키로 넣어 준다 — 저장 형태는 R-088 때와 똑같이 남는다. */
+  document.querySelectorAll("#cdCommon [data-field]").forEach(el => {
+    const key = el.dataset.field;
+    ((conditionSpec || {}).items || []).forEach(item => {
+      if (!items[item.item]) return;
+      if ((item.fields || []).some(f => !f.note && conditionFieldKey(f) === key)) {
+        items[item.item].values[key] = el.value.trim();
+      }
+    });
+  });
   return items;
 }
 
-/* R-096: 체크한 항목의 Datasheet Spec. 은 비워 둘 수 없다 (Eden 님 확정 — 누락 방지).
-   HTOL·LTOL·HAST 는 한 칸을 공유하므로 한 곳만 채우면 셋 다 충족된다. */
-function missingDatasheetSpecItems() {
-  const missing = [];
+/* R-096: 체크한 항목의 스펙 칸(Vcc Spec.)은 비워 둘 수 없다 (Eden 님 확정 — 누락 방지).
+   R-109: 그 칸이 표 위 공통 영역으로 올라갔다. 빈 공통 칸을 쓰는 항목 중 체크된 것이
+   하나라도 있으면 막는다 — 칸 이름은 템플릿이 정하므로 코드에 박지 않는다. */
+function missingConditionSpecFields() {
+  const checked = new Set();
   document.querySelectorAll("#cdBody tbody tr").forEach(tr => {
-    if (!tr.querySelector("[data-selected]")?.checked) return;
-    const spec = [...tr.querySelectorAll("[data-field]")]
-      .find(el => el.dataset.fieldLabel === "Datasheet Spec.");
-    if (spec && !spec.value.trim()) missing.push(tr.dataset.item);
+    if (tr.querySelector("[data-selected]")?.checked) checked.add(tr.dataset.item);
+  });
+  const missing = [];
+  document.querySelectorAll("#cdCommon [data-field]").forEach(el => {
+    if (el.value.trim()) return;
+    const key = el.dataset.field;
+    const owners = ((conditionSpec || {}).items || [])
+      .filter(item => (item.fields || []).some(f => !f.note && conditionFieldKey(f) === key))
+      .map(item => item.item)
+      .filter(name => checked.has(name));
+    if (owners.length) missing.push(el.dataset.fieldLabel + " (" + owners.join(", ") + ")");
   });
   return missing;
 }
@@ -6158,9 +6325,9 @@ function missingDatasheetSpecItems() {
 async function saveConditionModal() {
   const btn = document.getElementById("cdSaveBtn");
   const msg = document.getElementById("cdMsg");
-  const missing = missingDatasheetSpecItems();
+  const missing = missingConditionSpecFields();
   if (missing.length) {
-    msg.textContent = "Datasheet Spec. 을 입력하세요 — " + missing.join(", ");
+    msg.textContent = "다음 칸을 입력하세요 — " + missing.join(" / ");
     return;
   }
   btn.disabled = true; msg.textContent = "저장 중...";

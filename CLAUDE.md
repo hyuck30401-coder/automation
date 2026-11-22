@@ -164,10 +164,23 @@ ThreadingHTTPServer
 - **칸이 어느 묶음에 드는지는 `condition_field_group()` 이 라벨과 1행 머리글로 정한다** —
   `Duration` 은 `dur`, 머리글에 `Spec` 이 들어가면 `spec`, `Sample` 이 들어가면 `vsample`,
   전압류는 `volt`, 나머지는 `env`. Summary 의 Condition 한 줄은 `env`·`volt` 만 모은다.
-- **여러 항목에 걸쳐 병합된 칸은 값을 공유한다** (R-088). `J3:J6` 은 HTOL·LTOL·HAST 가 같은
-  Datasheet Spec. 하나를 쓴다는 뜻이다(Eden 님 확정). 저장 키가 `shared:<범위>` 가 되고,
-  한 줄을 고치면 나머지 줄도 같이 바뀐다. 한 항목 안에서만 세로 병합된 칸(`J13:J15`)은 공유가
-  아니다 — 병합 범위가 그 항목 밖까지 나가야 공유다.
+- **여러 항목에 걸쳐 병합된 칸은 값을 공유한다** (R-088). `V3:V5` 는 HTOL·LTOL·HAST 가 같은
+  `Vcc Spec.` 하나를 쓴다는 뜻이다(Eden 님 확정). 저장 키가 `shared:<범위>` 가 되고,
+  한 곳을 고치면 나머지도 같이 바뀐다. 항목 1개짜리 세로 병합은 공유가 아니다.
+- **`Vcc Spec.`(group=`spec`)은 표에서 빼 테이블 위 공통 영역(`#cdCommon`)에 한 번만 그린다**
+  (R-109). 줄마다 같은 값을 되풀이할 이유가 없다. **저장 형태는 바뀌지 않았다** —
+  `collectConditionItems()` 가 그 값을 그 칸을 쓰는 항목들의 `values[키]` 에 도로 넣는다.
+  그래서 Summary 쪽(`condition_text_for_item` 의 `Op. Max` → 실제 전압 치환)은 손대지 않았다.
+  미입력 검증도 `missingConditionSpecFields()` 로 옮겼다 — 빈 공통 칸을 쓰는 항목 중
+  체크된 게 하나라도 있으면 저장을 막는다. **칸 이름을 코드에 박지 않는다** (템플릿이
+  `Datasheet Spec.` 에서 `Vcc Spec.` 으로 바꾼 전례가 있다).
+- **화면은 템플릿 열 순서대로 칸을 고정해 그린다** (R-108). 줄마다 칸 수가 달라도 모든 줄의
+  `Ta`·`Vcc`·`Duration` 이 세로로 맞는다. 해당 없는 칸은 회색 빈칸이다. 머리글 둘째 줄이
+  칸 이름이고, 묶음 머리글은 1행이 정한다 (R-107 — 템플릿 `E1` 이 `Stress Information`).
+  **이 페이지에는 전역으로 `input[type=text]{width:100%}` 와 `select{min-width:240px}` 이
+  걸려 있다.** 둘 다 `.cd-num`(0,1,0)과 인라인 폭을 이겨서 `125` 가 `12(` 로 잘리고 LU 의 Ta 가
+  240px 로 벌어졌다. `.cd-table input[type="text"]{width:auto}` · `.cd-table select{min-width:0}` ·
+  `.cd-table input.cd-num{width:58px}` 으로 조건표 안에서만 풀어 뒀다 — **지우지 마라.**
 - **Duration 은 HTOL~ELFR 만 입력칸이다** (R-088, Eden 님 확정). HAST·uHAST 는 Ta 값에 따라
   자동으로 정해져 읽기 전용이다. 입력값이 있으면 Summary 의 Duration 칸은 분석값 대신 그 값을 쓴다.
 - **HTOL 의 Duration 기본값은 Rel. Type 이 정한다** (R-106, Eden 님 확정): ERT `168`,
