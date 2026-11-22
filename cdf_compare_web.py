@@ -6138,19 +6138,13 @@ function renderConditionCommon(spec, saved, columns) {
         const value = (((saved.items || {})[name] || {}).values || {})[key];
         if (!current && value) current = value;
       });
+      /* R-111: 쓰는 항목 목록은 적지 않는다 (Eden 님 확정) — 칸이 하나뿐이라
+         누구 것인지 가릴 일이 없다. */
       if (!current) current = conditionTemplateDefault(field) || field.fixed || "";
       const title = document.createElement("b");
       title.textContent = field.label;
       bar.appendChild(title);
       bar.appendChild(buildConditionControl(field, current, "common").cell);
-      /* 같은 이름의 칸이 둘 이상 올 수 있다 — 템플릿이 묶어 둔 칸과, R-105 로 더한
-         항목이 복제해 간 제 칸은 값을 나눠 쓰지 않는다. 누구 것인지 적어 구분한다. */
-      const note = document.createElement("small");
-      note.className = "cd-note";
-      note.textContent = owners.length > 1
-        ? "(" + owners.join(" · ") + " 공통)"
-        : "(" + owners.join("") + " 전용)";
-      bar.appendChild(note);
     });
   });
   bar.hidden = !done.size;
@@ -14005,9 +13999,12 @@ def condition_spec():
         fields = []
         for field in (source or {}).get("fields", []):
             copied = dict(field)
-            # 공유 칸(Datasheet Spec. 의 K3:K6 같은)은 복제하지 않는다 — 더한 항목이
-            # 원래 항목들과 값을 나눠 쓰면 한 곳을 고칠 때 같이 바뀐다.
-            copied.pop("shared", None)
+            # R-105: 공유 칸은 복제하지 않는다 — 더한 항목이 원래 항목들과 시험 조건을
+            # 나눠 쓰면 한 곳을 고칠 때 같이 바뀐다.
+            # R-111: 단 스펙 칸(Vcc Spec.)은 예외다. 시험 조건이 아니라 제품 데이터시트
+            # 값이라 항목마다 다를 수가 없는데, 떼어내면 공통 칸이 둘로 갈린다.
+            if copied.get("group") != "spec":
+                copied.pop("shared", None)
             fields.append(copied)
         items.append({
             "item": extra["item"],
