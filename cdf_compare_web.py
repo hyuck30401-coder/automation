@@ -13492,7 +13492,7 @@ def parse_condition_choice(raw):
         return None
     field = {"raw": text, "label": "", "options": [], "default": "", "free": False,
              "fixed": "", "note": "", "kind": "input", "mode": "",
-             "auto_key": "", "auto": {}}
+             "auto_key": "", "auto": {}, "rel_default": {}}
 
     # R-088: "..." 으로 드랍다운 / "..." 로 자동입력 — 따옴표 안이 알맹이고 뒤는 지시어다.
     quoted = re.match(r'^["\u201c\u201d](.*?)["\u201c\u201d]\s*(?:(?:으)?로)?\s*(.*)$', text, re.S)
@@ -13502,15 +13502,19 @@ def parse_condition_choice(raw):
         field["mode"] = "auto" if "자동" in quoted.group(2) else "dropdown"
 
     # R-088: 체크박스 다중 선택 (ESD 의 Mode)
-    checkbox = re.match(r"^(.*?)\s*체크박스\s*선택\s*$", body, re.S)
+    # R-106: 템플릿 문구가 "체크박스 선택" 에서 "체크박스로 선택" 으로 바뀌었다. 조사까지
+    # 받아주지 않으면 통째로 드랍다운으로 떨어져 선택지가 'I','O를 체크박스로 선택' 로 깨진다.
+    checkbox = re.match(r"^(.*?)\s*체크박스(?:로)?\s*선택\s*$", body, re.S)
     if checkbox:
         field["kind"] = "checkbox"
-        field["options"] = [part.strip() for part in checkbox.group(1).split(",") if part.strip()]
+        head = re.sub(r"[를을]\s*$", "", checkbox.group(1).strip())
+        field["options"] = [part.strip() for part in head.split(",") if part.strip()]
         return field
 
     # R-088: 자동입력 — 값마다 조건이 붙는다. 96hrs (if Ta= 130)
     if field["mode"] == "auto":
-        for token in re.split(r"(?<=\))\s*,\s*", body):
+        # R-106: 템플릿이 값 사이를 ',' 에서 '/' 로 바꿨다. 둘 다 받는다.
+        for token in re.split(r"(?<=\))\s*[,/]\s*", body):
             hit = re.match(r"^(.*?)\s*\(\s*if\s*([^=]+?)\s*=\s*([^)]+?)\s*\)$", token.strip(), re.I)
             if not hit:
                 continue
@@ -13523,6 +13527,26 @@ def parse_condition_choice(raw):
             return field
         field["note"] = text
         return field
+    # R-106: Rel. Type 에 따라 기본값이 갈리는 칸 (HTOL Duration).
+    #   168(Default if ERT)/500(Default if Qual.)/1000(Default if Qual. (Q100))/직접입력
+    # 선택지는 전부 살리고, 어느 것이 기본인지는 Rel. Type 별로 따로 적어 둔다.
+    # 이 갈래가 없으면 아래 'if' 검사에 걸려 입력칸이 통째로 안내문구가 되어 사라진다.
+    if re.search(r"\(\s*Default\s+if\s", body, re.I):
+        for token in re.split(r"/(?![^(]*\))", body):
+            token = token.strip()
+            if not token:
+                continue
+            if token == "직접입력":
+                field["free"] = True
+                continue
+            hit = re.match(r"^(.+?)\s*\(\s*Default\s+if\s+(.+?)\s*\)$", token, re.I)
+            value = hit.group(1).strip() if hit else token
+            if value and value not in field["options"]:
+                field["options"].append(value)
+            if hit:
+                field["rel_default"][hit.group(2).strip()] = value
+        return field
+
     if "\n" in body or re.search(r"\bif\b", body):
         field["note"] = text                 # 조건부인데 지시어가 없으면 안내로만
         return field
@@ -13626,6 +13650,26 @@ def rel_type_defaults():
     return out
 
 
+def condition_field_group(label, header):
+    """입력칸이 어느 묶음에 드는지. Summary 의 Condition 한 줄과 Duration 칸이 이걸 본다.
+
+    묶음은 화면 순서가 아니라 '쓰임' 이다 — env/volt 는 Condition 줄에 들어가고,
+    dur 는 Duration 칸, spec 은 'Op. Max' 같은 말을 실제 전압으로 바꿔 쓸 때,
+    vsample 은 Stress Voltage 당 Sample 수 칸이 가져간다.
+    """
+    name = (label or "").strip()
+    head = (header or "").strip()
+    if name == "Duration":
+        return "dur"
+    if "Spec" in head or "Spec" in name:
+        return "spec"
+    if "Sample" in head:
+        return "vsample"
+    if name in ("Vcc", "Start Voltage", "End Voltage", "Step", "Current Input"):
+        return "volt"
+    return "env"
+
+
 def condition_spec():
     """템플릿의 Condition 시트를 읽어 항목별 입력칸 사양을 만든다."""
     state = summary_template_state()
@@ -13644,26 +13688,64 @@ def condition_spec():
         return (xlsx_col_index(re.match(r"([A-Z]+)", head).group(1))
                 != xlsx_col_index(re.match(r"([A-Z]+)", tail).group(1)))
 
-    def continued(ref):
-        """세로 병합의 둘째 줄부터는 건너뛴다 — 아니면 같은 칸이 여러 번 생긴다
-        (HAST 의 Vcc 가 Ta/R.H. 두 줄에 걸쳐 병합돼 있어 실제로 두 번 나왔다)."""
+    # R-106: 템플릿이 '항목 1개 = 여러 줄, 라벨은 줄마다' 에서 '항목 1개 = 한 줄, 라벨은
+    # 2행 머리글' 구조로 바뀌었다. 예전처럼 열 글자를 코드에 박아두면 조건 열을 하나
+    # 끼울 때마다 코드가 통째로 밀린다 (R-099 때 실제로 열다섯 군데를 고쳤다).
+    # 그래서 열 글자를 박지 않고 '찾는다':
+    #   입력칸 = 2행 머리글이 그 열에서 시작하는 열 (병합이면 좌상단이 그 열)
+    #   단위칸 = 그 입력칸과 다음 입력칸 사이에 낀 열 (없으면 단위 없음)
+    # Mode(M2) 처럼 단위칸이 없는 열도, Step(R2) 처럼 머리글만 병합이 안 된 열도
+    # 이 규칙 하나로 똑같이 풀린다.
+    COL_ITEM, COL_SS = "A", "B"
+    FIRST_FIELD_COL = "E"                 # A~D 는 Rel. Item / S/S / Sample # 자리다
+    HEADER_GROUP_ROW, HEADER_LABEL_ROW = 1, 2
+
+    def col_letter(index):
+        letters = ""
+        while index > 0:
+            index, rest = divmod(index - 1, 26)
+            letters = chr(65 + rest) + letters
+        return letters
+
+    def merge_rows(ref):
+        """이 칸이 속한 병합의 (좌상단 열, 첫 줄, 끝 줄). 병합이 아니면 자기 자신."""
+        hit = re.match(r"([A-Z]+)(\d+)", ref)
         rng = span.get(ref)
         if not rng:
-            return False
-        top = int(re.match(r"[A-Z]+(\d+)", rng.split(":")[0]).group(1))
-        return int(re.match(r"[A-Z]+(\d+)", ref).group(1)) != top
+            return hit.group(1), int(hit.group(2)), int(hit.group(2))
+        head, tail = rng.split(":")
+        top = re.match(r"([A-Z]+)(\d+)", head)
+        return top.group(1), int(top.group(2)), int(re.match(r"[A-Z]+(\d+)", tail).group(1))
 
-    # R-099: 템플릿에 S/S 열(B)이 끼면서 조건 열이 통째로 한 칸 밀렸다. 열 글자를 코드
-    # 곳곳에 박아두면 그때마다 열 군데를 고쳐야 한다. 한 곳에 모아 둔다.
-    COL_ITEM, COL_SS = "A", "B"
-    COL_ENV_LABEL, COL_ENV_VALUE, COL_ENV_UNIT = "E", "F", "G"
-    COL_VOLT_LABEL, COL_VOLT_VALUE, COL_VOLT_UNIT = "H", "I", "J"
-    COL_SPEC_VALUE, COL_SPEC_UNIT = "K", "L"
-    COL_DURATION, COL_PER_VOLTAGE = "M", "N"
+    last_index = xlsx_col_index(FIRST_FIELD_COL)
+    for ref in cells:
+        hit = re.match(r"([A-Z]+)(\d+)$", ref)
+        if hit and int(hit.group(2)) <= HEADER_LABEL_ROW:
+            last_index = max(last_index, xlsx_col_index(hit.group(1)))
+
+    found = []
+    for index in range(xlsx_col_index(FIRST_FIELD_COL), last_index + 1):
+        letter = col_letter(index)
+        start_col, start_row, _ = merge_rows(letter + "%d" % HEADER_LABEL_ROW)
+        if start_col != letter:
+            continue                      # 단위칸이거나 병합이 이어지는 칸
+        label = (cells.get("%s%d" % (start_col, start_row)) or "").strip()
+        if not label or label.upper() == "N/A":
+            continue
+        header = (spread.get(letter + "%d" % HEADER_GROUP_ROW) or "").strip()
+        found.append({"col": letter, "index": index, "label": label,
+                      "header": header if start_row == HEADER_LABEL_ROW else label})
+
+    columns = []
+    for n, entry in enumerate(found):
+        nxt = found[n + 1]["index"] if n + 1 < len(found) else last_index + 1
+        entry["unit_col"] = col_letter(entry["index"] + 1) if nxt - entry["index"] >= 2 else ""
+        entry["group"] = condition_field_group(entry["label"], entry["header"])
+        columns.append(entry)
 
     starts = []
     for row in range(CONDITION_FIRST_ROW, 300):
-        name = cells.get("A%d" % row)
+        name = cells.get(COL_ITEM + "%d" % row)
         if name and name.strip().lower().startswith(CONDITION_ADD_MARK):
             break
         if name:
@@ -13671,66 +13753,33 @@ def condition_spec():
         elif starts and row - starts[-1] > 6:
             break
     items = []
-    for n, start in enumerate(starts):
-        end = (starts[n + 1] - 1) if n + 1 < len(starts) else start
-        if n + 1 == len(starts):
-            while (spread.get("A%d" % (end + 1)) == spread.get("A%d" % start)
-                   and end < start + 5):
-                end += 1
-        label = cells["A%d" % start].strip()
+    for start in starts:
+        label = cells[COL_ITEM + "%d" % start].strip()
         key = re.split(r"\s*\(", label)[0].strip()
         fields, notes = [], []
-        for row in range(start, end + 1):
-            env_label = ("" if continued(COL_ENV_LABEL + "%d" % row)
-                         else (spread.get(COL_ENV_LABEL + "%d" % row) or "").strip())
-            if env_label and env_label.upper() == "N/A":
-                env_label = ""                                # ESD_CDM 의 E16=N/A
-            if env_label and wide(COL_ENV_LABEL + "%d" % row):
-                notes.append(env_label)
-            elif env_label:
-                choice = parse_condition_choice(spread.get(COL_ENV_VALUE + "%d" % row))
-                if choice:
-                    same = (span.get(COL_ENV_VALUE + "%d" % row)
-                            and span.get(COL_ENV_VALUE + "%d" % row) == span.get(COL_ENV_UNIT + "%d" % row))
-                    fields.append(dict(choice, group="env", label=env_label,
-                                       unit="" if same else (spread.get(COL_ENV_UNIT + "%d" % row) or "").strip()))
-            volt_label = ("" if continued(COL_VOLT_LABEL + "%d" % row)
-                          else (spread.get(COL_VOLT_LABEL + "%d" % row) or "").strip())
-            if volt_label and not wide(COL_VOLT_LABEL + "%d" % row) and volt_label.upper() != "N/A":
-                choice = parse_condition_choice(spread.get(COL_VOLT_VALUE + "%d" % row))
-                if choice:
-                    fields.append(dict(choice, group="volt", label=volt_label,
-                                       unit=(spread.get(COL_VOLT_UNIT + "%d" % row) or "").strip()))
-        # R-088: Datasheet Spec. 가 여러 항목에 걸쳐 병합돼 있으면 (K3:K6) 값은 하나다.
-        # 그 경우 저장 키를 병합 범위로 잡아 세 항목이 같은 칸을 공유하게 한다
-        # (Eden 님 확정: HTOL·LTOL·HAST 는 같은 값 하나).
-        choice = parse_condition_choice(spread.get(COL_SPEC_VALUE + "%d" % start))
-        if choice:
-            shared = ""
-            rng = span.get(COL_SPEC_VALUE + "%d" % start)
-            if rng:
-                head, tail = rng.split(":")
-                top = int(re.match(r"[A-Z]+(\d+)", head).group(1))
-                bottom = int(re.match(r"[A-Z]+(\d+)", tail).group(1))
-                if top < start or bottom > end:      # 이 항목 밖까지 걸쳐야 '공유' 다
-                    shared = rng
-            fields.append(dict(choice, group="spec", label="Datasheet Spec.",
-                               unit=(spread.get(COL_SPEC_UNIT + "%d" % start) or "").strip(), shared=shared))
-        # R-088: Duration 은 HTOL~ELFR 만 입력칸이다 (Eden 님 확정). ESD 와 LU 는 M 이 N/A 라
-        # parse_condition_choice 가 None 을 돌려줘 자동으로 빠진다.
-        duration = parse_condition_choice(spread.get(COL_DURATION + "%d" % start))
-        if duration and not duration.get("note"):
-            fields.append(dict(duration, group="dur", label="Duration", unit=""))
-            duration = None
-        # R-088: N 열 'Stress Voltage 당 Sample 수' (ESD_HBM / ESD_MM 만).
-        per_voltage = parse_condition_choice(spread.get(COL_PER_VOLTAGE + "%d" % start))
-        if per_voltage and not per_voltage.get("note"):
-            fields.append(dict(per_voltage, group="vsample",
-                               label=(cells.get(COL_PER_VOLTAGE + "1") or "Stress Voltage 당 Sample 수").strip(), unit=""))
-        # 템플릿은 조건들이 '나란한 열' 이지만 우리는 줄 단위로 읽는다. 그대로 두면
-        # HAST 가 Ta -> Vcc -> R.H. 순으로 섞이므로 묶어서 정렬한다.
-        order = {"env": 0, "volt": 1, "dur": 2, "vsample": 3, "spec": 4}
-        fields.sort(key=lambda f: order.get(f["group"], 9))
+        for column in columns:
+            ref = column["col"] + "%d" % start
+            raw = spread.get(ref)
+            if wide(ref):
+                text = (raw or "").strip()
+                if text and text.upper() != "N/A":
+                    notes.append(text)    # 여러 열에 걸친 칸은 입력칸이 아니라 안내문구다
+                continue
+            choice = parse_condition_choice(raw)
+            if not choice:
+                continue                  # 빈 칸과 N/A 는 입력칸을 만들지 않는다
+            unit = ""
+            if column["unit_col"]:
+                unit = (spread.get(column["unit_col"] + "%d" % start) or "").strip()
+                if unit.upper() == "N/A":
+                    unit = ""
+            # 여러 항목에 걸쳐 세로로 병합된 칸(Vcc Spec. 의 V3:V5)은 값이 하나다. 저장 키를
+            # 병합 범위로 잡아 그 항목들이 같은 칸을 공유하게 한다 (R-088 에서 이어진 규칙).
+            _, top, bottom = merge_rows(ref)
+            shared = span.get(ref, "") if bottom > top else ""
+            fields.append(dict(choice, group=column["group"], label=column["label"],
+                               unit=unit, shared=shared))
+        # R-106: 칸 순서는 템플릿 열 순서 그대로다 — 화면은 그 순서로 세로를 맞춘다.
         # R-099: B 열은 S/S(샘플 수량) 기본값이다. ESD 와 LU 는 비워 두셨다 (Eden 님).
         sample_size = (spread.get(COL_SS + "%d" % start) or "").strip()
         if sample_size.upper() == "N/A":
@@ -13738,7 +13787,7 @@ def condition_spec():
         items.append({
             "item": key, "label": label, "notes": notes, "fields": fields,
             "sample_size": sample_size, "custom": False,       # R-105
-            "duration": duration, "analysis_item": CONDITION_ITEM_ALIASES.get(key, key),
+            "duration": None, "analysis_item": CONDITION_ITEM_ALIASES.get(key, key),
         })
     # R-105: 사람이 더한 항목을 템플릿 항목 뒤에 붙인다. 입력칸은 '본뜬 항목' 에서 복제한다.
     known = {entry["item"] for entry in items}
@@ -13765,7 +13814,10 @@ def condition_spec():
             "has_readout": bool(extra.get("has_readout", True)),
         })
     # R-096: Rel. Type 별 기본값을 같이 싣는다 — 화면이 창을 열 때 바로 쓴다.
+    # R-106/107/108: 화면이 세로를 맞추려면 '템플릿이 정한 열 순서' 를 알아야 한다.
     return {"sheet": CONDITION_SHEET_NAME, "template": state, "items": items,
+            "columns": [{"label": c["label"], "group": c["group"], "header": c["header"]}
+                        for c in columns],
             "rel_types": rel_type_defaults()}
 
 
