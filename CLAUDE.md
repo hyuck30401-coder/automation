@@ -174,9 +174,11 @@ ThreadingHTTPServer
   미입력 검증도 `missingConditionSpecFields()` 로 옮겼다 — 빈 공통 칸을 쓰는 항목 중
   체크된 게 하나라도 있으면 저장을 막는다. **칸 이름을 코드에 박지 않는다** (템플릿이
   `Datasheet Spec.` 에서 `Vcc Spec.` 으로 바꾼 전례가 있다).
-- **화면은 템플릿 열 순서대로 칸을 고정해 그린다** (R-108). 줄마다 칸 수가 달라도 모든 줄의
-  `Ta`·`Vcc`·`Duration` 이 세로로 맞는다. 해당 없는 칸은 회색 빈칸이다. 머리글 둘째 줄이
-  칸 이름이고, 묶음 머리글은 1행이 정한다 (R-107 — 템플릿 `E1` 이 `Stress Information`).
+- **조건 칸은 한 열 안에서 `라벨 값 단위` 로 나란히 흐른다** (R-108, Eden 님 확정).
+  칸 순서는 템플릿 열 순서다. 한때 열을 고정해 세로를 맞춰 봤지만(A안) 수명시험 줄의
+  오른쪽과 ESD 줄의 왼쪽이 통째로 비어 빈칸이 오히려 넓어졌다 — **되돌리지 마라.**
+  칸폭만 내용에 맞춘다(고정 92px 금지 — `77` 에 92px 를 쓰고 `-60 ~ 150` 은 잘렸다).
+  묶음 머리글은 템플릿 1행이 정한다 (R-107 — `E1` 이 `Stress Information`).
   **이 페이지에는 전역으로 `input[type=text]{width:100%}` 와 `select{min-width:240px}` 이
   걸려 있다.** 둘 다 `.cd-num`(0,1,0)과 인라인 폭을 이겨서 `125` 가 `12(` 로 잘리고 LU 의 Ta 가
   240px 로 벌어졌다. `.cd-table input[type="text"]{width:auto}` · `.cd-table select{min-width:0}` ·
