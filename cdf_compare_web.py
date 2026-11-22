@@ -2359,6 +2359,9 @@ HTML = r"""<!doctype html>
        접힌다. 칸 하나는 '라벨 값 단위' 한 덩어리라 그 안에서는 끊기지 않는다. */
     .cd-fields{ display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center }
     .cd-modes{ display:inline-flex; gap:7px; white-space:nowrap }
+    /* R-110: 드롭다운 + '직접입력'. 고른 뒤에야 글자 칸이 붙는다. */
+    .cd-table select.cd-pick{ max-width:190px }
+    .cd-typed[hidden]{ display:none }
     .cd-modes label{ display:inline-flex; align-items:center; gap:2px; font-weight:500 }
     /* R-109: 여러 항목이 같이 쓰는 칸은 표 위에 한 번만. */
     .cd-common{ display:flex; flex-wrap:wrap; align-items:center; gap:7px 14px;
@@ -5864,15 +5867,21 @@ function defaultCheckboxValue(text, options) {
   return list.filter(option => chosen.has(option)).join(", ");
 }
 
+/* R-110: 드롭다운의 '직접입력' 항목이 쓰는 값. 템플릿 선택지와 겹치면 안 되므로
+   보통 글자로는 나올 수 없는 값을 쓴다. */
+const CONDITION_FREE_PICK = "\u0000free";
+
 /* R-088: 여러 항목에 걸쳐 병합된 칸(Datasheet Spec.)은 범위를 키로 써서 값을 공유한다. */
 function conditionFieldKey(field) {
   return field.shared ? ("shared:" + field.shared) : (field.group + ":" + field.label);
 }
 
-/* 같은 키를 쓰는 다른 줄의 칸도 같이 채운다 — 공유 칸이 줄마다 따로 놀면 안 된다. */
+/* 같은 키를 쓰는 다른 줄의 칸도 같이 채운다 — 공유 칸이 줄마다 따로 놀면 안 된다.
+   R-110: 드롭다운+직접입력 칸은 값을 든 칸과 보이는 칸이 다르므로 제 설정자를 쓴다. */
 function syncSharedCondition(key, value, origin) {
-  document.querySelectorAll('#cdBody [data-field="' + CSS.escape(key) + '"]').forEach(el => {
-    if (el !== origin && el.value !== value) el.value = value;
+  document.querySelectorAll('[data-field="' + CSS.escape(key) + '"]').forEach(el => {
+    if (el === origin || el.value === value) return;
+    if (el._setConditionValue) el._setConditionValue(value); else el.value = value;
   });
 }
 
@@ -6021,23 +6030,70 @@ function buildConditionControl(field, current, scope) {
       el.value = option; el.textContent = option; control.appendChild(el);
     });
     control.value = current;
+  } else if ((field.options || []).length) {
+    /* R-110: 선택지가 있고 '직접입력' 도 되는 칸. 예전에는 <input list> (datalist) 였는데
+       크롬은 화살표를 안 그려서, 템플릿에 적어 둔 85/105/125/150 이 화면에 전혀 드러나지
+       않았다 (칸을 눌러야만 떴다). 진짜 <select> 에 '직접입력' 항목을 더해 목록이 있다는
+       것이 보이게 하고, 고르면 그 자리에 글자 칸이 붙는다.
+       값은 숨은 칸이 들고 다닌다 — 값을 읽고 쓰는 쪽(collectConditionItems·
+       refreshAutoDuration·syncSharedCondition)이 전부 [data-field] 하나만 보기 때문이다. */
+    control = document.createElement("input");
+    control.type = "hidden";
+    control.value = current;
+    const pick = document.createElement("select");
+    pick.className = "cd-pick";
+    if (!current) {
+      const blank = document.createElement("option");
+      blank.value = ""; blank.textContent = "선택";
+      pick.appendChild(blank);
+    }
+    field.options.forEach(option => {
+      const el = document.createElement("option");
+      el.value = option; el.textContent = option; pick.appendChild(el);
+    });
+    const freeOpt = document.createElement("option");
+    freeOpt.value = CONDITION_FREE_PICK; freeOpt.textContent = "직접입력";
+    pick.appendChild(freeOpt);
+    const typed = document.createElement("input");
+    typed.type = "text"; typed.className = "cd-val cd-typed";
+    typed.placeholder = "직접입력";
+    typed.style.width = conditionFieldWidth(field);
+    const commit = () => {
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const show = value => {
+      const listed = (field.options || []).indexOf(value) >= 0;
+      pick.value = (!value || listed) ? (value || "") : CONDITION_FREE_PICK;
+      typed.hidden = !value || listed;
+      typed.value = typed.hidden ? "" : value;
+      control.value = value;
+    };
+    pick.addEventListener("change", () => {
+      if (pick.value === CONDITION_FREE_PICK) {
+        typed.hidden = false; control.value = typed.value.trim();
+        typed.focus();
+      } else {
+        typed.hidden = true; typed.value = ""; control.value = pick.value;
+      }
+      commit();
+    });
+    typed.addEventListener("input", () => { control.value = typed.value.trim(); commit(); });
+    show(current);
+    control._setConditionValue = show;
+    cell.appendChild(pick);
+    cell.appendChild(typed);
   } else {
     control = document.createElement("input");
     control.type = "text"; control.className = "cd-val";
     control.value = current;
-    if ((field.options || []).length) {
-      const listId = "cdlist-" + scope + "-" + key.replace(/[^A-Za-z0-9]+/g, "_");
-      const list = document.createElement("datalist");
-      list.id = listId;
-      field.options.forEach(option => {
-        const el = document.createElement("option"); el.value = option; list.appendChild(el);
-      });
-      cell.appendChild(list);
-      control.setAttribute("list", listId);
-    }
-    if (!field.options?.length && !field.default) control.placeholder = "직접입력";
+    if (!field.default) control.placeholder = "직접입력";
   }
-  if (control.type !== "hidden") control.style.width = conditionFieldWidth(field);
+  /* select 는 가장 긴 선택지에 맞춰 브라우저가 폭을 잡는 편이 낫다 (R-110 의 '직접입력'
+     까지 들어가야 한다). 숨은 칸은 폭이 없다. */
+  if (control.tagName === "INPUT" && control.type !== "hidden") {
+    control.style.width = conditionFieldWidth(field);
+  }
   control.dataset.field = key;
   control.dataset.fieldLabel = field.label;
   if (field.shared) {
